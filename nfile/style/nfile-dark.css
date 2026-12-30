@@ -1,10 +1,21 @@
 /* nfile — Dark Frosted-Glass NOS Theme */
 
-window, .nfile-root {
+.nfile-root,
+window.background {
     background-color: #0b1020;
     color: #e6eef8;
     font-family: "Inter", "Noto Sans", "Noto Sans Bengali", sans-serif;
     font-size: 9.8pt;
+}
+
+window.popup,
+window.popup decoration,
+window.popup > box,
+.popup {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
 }
 
 headerbar.nfile-header,
@@ -269,6 +280,13 @@ menu {
     border-radius: 10px;
     padding: 5px;
     color: #e6eef8;
+    background-clip: padding-box;
+}
+
+menu separator {
+    background-color: rgba(148, 163, 184, 0.16);
+    min-height: 1px;
+    margin: 4px 8px;
 }
 
 menuitem {
@@ -495,6 +513,7 @@ menu.nfile-desk-menu {
     border-radius: 12px;
     padding: 6px;
     color: #f1f5f9;
+    background-clip: padding-box;
 }
 
 menu.nfile-desk-menu menuitem {
