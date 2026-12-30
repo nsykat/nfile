@@ -675,6 +675,7 @@ class DesktopWindow(Gtk.Window):
 
     def _on_key_press(self, _w, event: Gdk.EventKey) -> bool:
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
+        shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
         if ctrl and shift and event.keyval in (Gdk.KEY_2, Gdk.KEY_at):
             self._set_icon_size(64)
             return True
@@ -712,25 +713,130 @@ class DesktopWindow(Gtk.Window):
             return True
         return False
 
-    def _pick_wallpaper(self) -> None:
-        dlg = Gtk.FileChooserDialog(
-            title="Select Desktop Wallpaper",
-            parent=self,
-            action=Gtk.FileChooserAction.OPEN,
-        )
-        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dlg.add_button("Set Wallpaper", Gtk.ResponseType.OK)
-        flt = Gtk.FileFilter()
-        flt.set_name("Images")
-        for pat in ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"):
-            flt.add_pattern(pat)
-        dlg.add_filter(flt)
-        if os.path.isdir("/usr/share/backgrounds"):
-            dlg.set_current_folder("/usr/share/backgrounds")
-        resp = dlg.run()
-        chosen = dlg.get_filename()
-        dlg.destroy()
-        if resp == Gtk.ResponseType.OK and chosen and os.path.isfile(chosen):
-            save_wallpaper_path(chosen)
+    def _apply_wallpaper_path(self, path: str) -> None:
+        if path and os.path.isfile(path):
+            save_wallpaper_path(path)
             self._reload_wallpaper()
             self._bg_area.queue_draw()
+
+    def _pick_wallpaper(self) -> None:
+        dlg = Gtk.Dialog(
+            title="Desktop Wallpaper",
+            transient_for=self,
+            flags=Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
+        )
+        dlg.set_default_size(640, 440)
+        dlg.set_border_width(12)
+        dlg.get_style_context().add_class("nfile-root")
+
+        content = dlg.get_content_area()
+        content.set_spacing(10)
+
+        hdr = Gtk.Label(label="Choose a wallpaper (click any image to apply immediately)", xalign=0)
+        hdr.get_style_context().add_class("nfile-preview-meta")
+        content.pack_start(hdr, False, False, 0)
+
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_vexpand(True)
+
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_max_children_per_line(4)
+        flow.set_min_children_per_line(2)
+        flow.set_column_spacing(10)
+        flow.set_row_spacing(10)
+        flow.set_border_width(6)
+
+        exts = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+        candidates: List[str] = []
+        skip_names = {"nos-boot-splash.png", "nos-grub.png"}
+        for folder in ("/usr/share/backgrounds", os.path.expanduser("~/Pictures")):
+            if not os.path.isdir(folder):
+                continue
+            try:
+                for fn in sorted(os.listdir(folder), key=str.casefold):
+                    if fn in skip_names or fn.startswith("."):
+                        continue
+                    if fn.lower().endswith(exts):
+                        full = os.path.join(folder, fn)
+                        if os.path.isfile(full):
+                            candidates.append(full)
+            except OSError:
+                continue
+
+        for path in candidates:
+            btn = Gtk.Button()
+            btn.get_style_context().add_class("nfile-tool")
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+            card.set_border_width(4)
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 168, 102, False)
+                card.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+            except Exception:
+                img = Gtk.Image.new_from_icon_name("image-x-generic", Gtk.IconSize.DIALOG)
+                img.set_size_request(168, 102)
+                card.pack_start(img, False, False, 0)
+            lbl_text = os.path.splitext(os.path.basename(path))[0].replace("nos-wallpaper-", "").replace("-", " ").title()
+            lbl = Gtk.Label(label=lbl_text)
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            lbl.set_max_width_chars(20)
+            lbl.get_style_context().add_class("nfile-preview-meta")
+            card.pack_start(lbl, False, False, 0)
+            btn.add(card)
+            btn.connect("clicked", lambda _b, p=path: self._apply_wallpaper_path(p))
+            flow.add(btn)
+
+        sc.add(flow)
+        content.pack_start(sc, True, True, 0)
+
+        browse_btn = Gtk.Button(label="Browse Custom Image…")
+        browse_btn.get_style_context().add_class("nfile-tool")
+
+        def _browse(_b) -> None:
+            fc = Gtk.FileChooserDialog(
+                title="Select Custom Wallpaper",
+                parent=dlg,
+                action=Gtk.FileChooserAction.OPEN,
+            )
+            fc.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            fc.add_button("Set Wallpaper", Gtk.ResponseType.OK)
+            flt = Gtk.FileFilter()
+            flt.set_name("Images")
+            for pat in ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"):
+                flt.add_pattern(pat)
+            fc.add_filter(flt)
+            preview = Gtk.Image()
+            fc.set_preview_widget(preview)
+
+            def _update_prev(chooser) -> None:
+                fn = chooser.get_preview_filename()
+                ok = False
+                if fn and os.path.isfile(fn):
+                    try:
+                        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(fn, 220, 160, True)
+                        preview.set_from_pixbuf(pb)
+                        ok = True
+                    except Exception:
+                        ok = False
+                chooser.set_preview_widget_active(ok)
+
+            fc.connect("update-preview", _update_prev)
+            resp = fc.run()
+            chosen = fc.get_filename()
+            fc.destroy()
+            if resp == Gtk.ResponseType.OK and chosen:
+                self._apply_wallpaper_path(chosen)
+
+        browse_btn.connect("clicked", _browse)
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        footer.pack_start(browse_btn, False, False, 0)
+        done_btn = Gtk.Button(label="Done")
+        done_btn.get_style_context().add_class("nfile-tool")
+        done_btn.connect("clicked", lambda *_: dlg.response(Gtk.ResponseType.CLOSE))
+        footer.pack_end(done_btn, False, False, 0)
+        content.pack_start(footer, False, False, 0)
+
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
