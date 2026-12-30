@@ -16,6 +16,11 @@
     <binary>nfile</binary>
   </provides>
   <releases>
+    <release version="0.5.0" date="2026-12-30">
+      <description>
+        <p>Phase 5 polish: Preferences dialog (Ctrl+,), Connect to Server (smb://, sftp://, ftp://, dav:// via GVFS), and org.freedesktop.FileManager1 D-Bus service for browser/editor Show in Folder integration.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-30">
       <description>
         <p>Phase 4 power tools: Properties dialog (General with background folder size, interactive Permissions, MD5/SHA-1/SHA-256 Checksums), Archive Compress/Extract (.zip/.tar.gz/.tar.xz/.7z), Batch Rename with live preview, and Deep Recursive Search (Ctrl+Shift+F).</p>

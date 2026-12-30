@@ -32,9 +32,14 @@ def _load_gtk_bookmarks() -> List[tuple[str, str]]:
 
 
 class Sidebar(Gtk.ScrolledWindow):
-    def __init__(self, on_navigate: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        on_navigate: Callable[[str], None],
+        on_connect_server: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__()
         self._on_navigate = on_navigate
+        self._on_connect_server = on_connect_server
         self._rows_meta: dict[Gtk.ListBoxRow, dict] = {}
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.get_style_context().add_class("nfile-sidebar")
@@ -131,6 +136,16 @@ class Sidebar(Gtk.ScrolledWindow):
                 continue
             self._add_place(vol.get_name(), "drive-removable-media-symbolic", "", volume=vol)
 
+        if self._on_connect_server is not None:
+            self._add_header("NETWORK")
+            row = Gtk.ListBoxRow()
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
+            box.pack_start(Gtk.Image.new_from_icon_name("network-server-symbolic", Gtk.IconSize.MENU), False, False, 0)
+            box.pack_start(Gtk.Label(label="Connect to Server…", xalign=0), True, True, 0)
+            row.add(box)
+            self._rows_meta[row] = {"uri": "", "mount": None, "volume": None, "connect": True}
+            self._listbox.add(row)
+
         self._listbox.show_all()
 
     def select_uri(self, uri: str) -> None:
@@ -146,6 +161,9 @@ class Sidebar(Gtk.ScrolledWindow):
     def _on_row_activated(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
         meta = self._rows_meta.get(row)
         if not meta:
+            return
+        if meta.get("connect") and self._on_connect_server is not None:
+            self._on_connect_server()
             return
         if meta["uri"]:
             self._on_navigate(meta["uri"])

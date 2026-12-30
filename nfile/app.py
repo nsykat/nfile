@@ -11,6 +11,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, Gtk
 
 from nfile import __app_id__
+from nfile.dbus_service import FileManager1Service
 from nfile.settings import Settings
 from nfile.window import NFileWindow
 
@@ -23,10 +24,12 @@ class NFileApplication(Gtk.Application):
         )
         self.settings = Settings()
         self._css_loaded = False
+        self._fm1 = FileManager1Service(lambda uri: self._open_window(uri))
 
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
         self._load_theme()
+        self._fm1.register()
 
     def _load_theme(self) -> None:
         if self._css_loaded:

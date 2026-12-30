@@ -14,12 +14,14 @@ from nfile.batch_rename import BatchRenameDialog
 from nfile.clipboard import FileClipboard
 from nfile.menus import build_context_menu, show_open_with_dialog
 from nfile.model import FileEntry
+from nfile.network import ConnectServerDialog
 from nfile.nos_integration import open_terminal_in
 from nfile.ops.archive import extract_here_async, prompt_compress_dialog
 from nfile.ops.queue import OpsQueue
 from nfile.ops.undo import UndoRecord, UndoStack
 from nfile.pane import FilePane
 from nfile.pathbar import PathBar
+from nfile.prefs_dialog import PreferencesDialog
 from nfile.preview.pane import PreviewPane
 from nfile.preview.quicklook import QuickLookWindow
 from nfile.properties import PropertiesDialog
@@ -115,6 +117,9 @@ class NFileWindow(Gtk.ApplicationWindow):
         btn_new_tab = self._make_tool_btn("tab-new-symbolic", "New Tab (Ctrl+T)", lambda: self.add_tab(self.active_pane.current_uri))
         header.pack_end(btn_new_tab)
 
+        btn_prefs = self._make_tool_btn("emblem-system-symbolic", "Preferences (Ctrl+,)", self.open_preferences)
+        header.pack_end(btn_prefs)
+
         # Main vertical layout
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(vbox)
@@ -135,7 +140,7 @@ class NFileWindow(Gtk.ApplicationWindow):
         # Main horizontal layout: Sidebar | Tabs(Left/Right Panes) | PreviewPane
         self._main_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self._main_paned.set_position(int(settings.get("sidebar_width", 220)))
-        self.sidebar = Sidebar(lambda uri: self.active_pane.navigate(uri))
+        self.sidebar = Sidebar(lambda uri: self.active_pane.navigate(uri), on_connect_server=self.open_connect_server)
         self._main_paned.pack1(self.sidebar, False, False)
 
         self._right_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
@@ -709,6 +714,35 @@ class NFileWindow(Gtk.ApplicationWindow):
         if root and os.path.isdir(root):
             DeepSearchDialog(self, root, lambda p: self.active_pane.navigate(p))
 
+    def open_connect_server(self) -> None:
+        ConnectServerDialog(
+            self,
+            on_connected=lambda uri: self.active_pane.navigate(uri),
+            on_bookmark_added=self.sidebar.refresh,
+        )
+
+    def open_preferences(self) -> None:
+        def _apply() -> None:
+            mode = str(self.settings.get("click_mode", "double"))
+            thumbs = bool(self.settings.get("show_thumbnails", True))
+            vmode = str(self.settings.get("view_mode", "grid"))
+            for slot in self._tabs:
+                for p in (slot.left, slot.right):
+                    if p is None:
+                        continue
+                    p.grid_view.set_click_mode(mode)
+                    p.list_view.set_click_mode(mode)
+                    p.compact_view.set_click_mode(mode)
+                    p.grid_view.set_show_thumbnails(thumbs)
+                    p.list_view.set_show_thumbnails(thumbs)
+                    p.set_view_mode(vmode)
+                    p.apply_filter_sort()
+            self.statusbar.set_view_mode(vmode)
+
+        dlg = PreferencesDialog(self, self.settings, _apply)
+        dlg.run()
+        dlg.destroy()
+
     def _show_context_menu(self, pane: FilePane, selected: List[FileEntry], event: Gdk.EventButton) -> None:
         menu = build_context_menu(
             selected=selected,
@@ -754,6 +788,12 @@ class NFileWindow(Gtk.ApplicationWindow):
         key = event.keyval
         in_entry = isinstance(self.get_focus(), Gtk.Entry)
 
+        if ctrl and key == Gdk.KEY_comma:
+            self.open_preferences()
+            return True
+        if ctrl and key == Gdk.KEY_k:
+            self.open_connect_server()
+            return True
         if ctrl and key == Gdk.KEY_t:
             self.add_tab(self.active_pane.current_uri)
             return True

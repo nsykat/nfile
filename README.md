@@ -6,44 +6,30 @@
 
 <p align="center">
   Lightweight dark frosted-glass GTK 3 file manager by <strong>SOFTOPARKBD / NOS</strong>.<br/>
-  Built to be fast on low-RAM PCs and portable across Debian, Ubuntu, Linux Mint, and NOS.
+  Fast on low-RAM PCs and portable across Debian, Ubuntu, Linux Mint, and NOS.
 </p>
 
 ---
 
-## Features (v0.1.0 — Browsing MVP)
+## Features (v0.5.0)
 
-- **Fast & non-blocking:** Async batched folder loading (`GIO/GVFS`) + debounced live file monitor.
-- **macOS + NOS dark frosted-glass UI** (optional system-theme fallback).
-- **Views & bottom-right controls:** Icon Grid (`Ctrl+1`), Detailed List (`Ctrl+2`), Compact List (`Ctrl+3`) + live Icon Zoom slider.
-- **Breadcrumb path bar:** Click segments to jump or press `Ctrl+L` to edit with Tab completion.
-- **Sidebar:** Favorites, GTK Bookmarks (`~/.config/gtk-3.0/bookmarks`), live mounted Devices (with eject/unmount), and Trash.
-- **Background thumbnails:** Cached in `~/.cache/thumbnails` with optional `ffmpegthumbnailer` video support.
-- **Double-click to open** by default (single-click configurable) + **Open With…** chooser (`Gio.AppInfo`).
-- **Auto-detected NOS extras:** Run `.exe`/`.msi` with Wine (`nos-exe-runner`), open Software Center for `.deb`/`.tar.gz`, edit images in NOS Snip & Edit, and set wallpaper.
+- **Browsing & Views:** Async batched `GIO/GVFS` loading, debounced live file monitor, Icon Grid (`Ctrl+1`), Detailed List (`Ctrl+2`), Compact List (`Ctrl+3`), bottom-right View Switcher + Icon Zoom slider.
+- **Navigation:** Breadcrumb path bar (`Ctrl+L` with Tab completion), Back/Forward/Up, Sidebar (Favorites, GTK Bookmarks, live Devices with mount/eject, Trash, Network).
+- **Tabs & Dual-Pane:** Multi-tab browsing (`Ctrl+T`/`Ctrl+W`), **`F3` Dual-Pane Split View** (`Ctrl+Tab` switch, **`F5` copy** / **`F6` move** to other pane).
+- **Preview & Quick Look:** **`F9` right-side Preview Pane** (images + dimensions, text/code, optional PDF via Poppler, folder counts) and **`Space` Quick Look**.
+- **File Operations:** Cross-app clipboard (`x-special/gnome-copied-files`), background queue with progress bar & Cancel, Conflict dialog (Replace / Skip / Keep Both), Undo/Redo (`Ctrl+Z`/`Ctrl+Shift+Z`), New Folder (`Ctrl+Shift+N`), New Document from `~/Templates`, Rename (`F2`), Duplicate, Trash/Restore/Empty Trash, and Drag & Drop.
+- **Power Tools:** Properties (`Alt+Enter` with background folder size, interactive Permissions, MD5/SHA-1/SHA-256 Checksums), Archive Compress/Extract (`.zip`, `.tar.gz`, `.tar.xz`, `.7z`), Batch Rename (live preview), and Deep Recursive Search (`Ctrl+Shift+F`).
+- **System Integration:** Preferences (`Ctrl+,`), **Connect to Server** (`Ctrl+K` — `smb://`, `sftp://`, `ftp://`, `dav://`), **`org.freedesktop.FileManager1`** D-Bus ("Show in Folder" from Chrome/VS Code), and optional NOS smart actions (`.exe`/`.msi` Wine, Software Center, Snip & Edit, Wallpaper).
 
-## Coming Next
-
-- **0.2:** Cross-app clipboard, copy/move/trash queue with progress & conflict dialog, rename, new folder/file, drag-and-drop, Undo/Redo.
-- **0.3:** Tabs, `F3` Dual-Pane split view (`F5`/`F6` copy/move), `F9` right-side preview pane, `Space` Quick Look.
-- **0.4+:** Properties/permissions/checksums, recursive search, archives, batch rename, network shares, Bangla (`bn`) translation, and `nfile --desktop` mode.
-
-## Install & Run from Source
+## Install on Debian / Ubuntu / Linux Mint / NOS
 
 ```bash
-# Dependencies (Debian/Ubuntu/Mint)
-sudo apt install python3 python3-gi gir1.2-gtk-3.0 gvfs gvfs-backends
-
-# Run directly from source
-./bin/nfile
+curl -fL https://github.com/nsykat/nfile/releases/download/v0.5.0/nfile_0.5.0_all.deb -o /tmp/nfile.deb
+sudo apt install -y /tmp/nfile.deb
+nfile
 ```
 
-## Build `.deb` Package
-
-```bash
-./packaging/build-nfile-deb.sh
-sudo dpkg -i output/nfile_*.deb
-```
+On **NOS**, install with 1 click from **NOS Software Center → System → nfile File Manager**, and switch to it anytime in **Desktop and Dock Settings → Default File Manager**.
 
 ## License
 
