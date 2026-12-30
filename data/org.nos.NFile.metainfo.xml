@@ -16,6 +16,11 @@
     <binary>nfile</binary>
   </provides>
   <releases>
+    <release version="0.4.0" date="2026-12-30">
+      <description>
+        <p>Phase 4 power tools: Properties dialog (General with background folder size, interactive Permissions, MD5/SHA-1/SHA-256 Checksums), Archive Compress/Extract (.zip/.tar.gz/.tar.xz/.7z), Batch Rename with live preview, and Deep Recursive Search (Ctrl+Shift+F).</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-30">
       <description>
         <p>Phase 3 power features: multi-tab browsing (Ctrl+T/W), F3 Dual-Pane split view with F5 copy / F6 move between panes, F9 right-side Preview Pane (images, text/code, optional PDF, folder counts), and Space macOS-style Quick Look.</p>

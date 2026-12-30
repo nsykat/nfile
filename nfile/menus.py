@@ -11,6 +11,7 @@ from gi.repository import Gdk, Gtk
 
 from nfile.model import FileEntry
 from nfile.nos_integration import get_smart_actions, open_terminal_in
+from nfile.ops.archive import is_archive
 
 
 def _add_item(menu: Gtk.Menu, label: str, callback: Callable[[], None], sensitive: bool = True) -> None:
@@ -64,6 +65,11 @@ def build_context_menu(
     on_paste: Callable[[str | None], None],
     on_duplicate: Callable[[List[FileEntry]], None],
     on_rename: Callable[[FileEntry], None],
+    on_batch_rename: Callable[[List[FileEntry]], None] | None,
+    on_compress: Callable[[List[FileEntry]], None] | None,
+    on_extract: Callable[[FileEntry], None] | None,
+    on_properties: Callable[[FileEntry], None] | None,
+    on_deep_search: Callable[[], None] | None,
     on_trash: Callable[[List[FileEntry]], None],
     on_delete_perm: Callable[[List[FileEntry]], None],
     on_restore: Callable[[List[FileEntry]], None],
@@ -119,6 +125,12 @@ def build_context_menu(
         _add_sep(menu)
         if len(selected) == 1:
             _add_item(menu, "Rename…  (F2)", lambda: on_rename(first))
+        elif len(selected) > 1 and on_batch_rename is not None:
+            _add_item(menu, f"Batch Rename ({len(selected)})…", lambda: on_batch_rename(selected))
+        if on_compress is not None:
+            _add_item(menu, "Compress…", lambda: on_compress(selected))
+        if len(selected) == 1 and not first.is_dir and is_archive(first.path) and on_extract is not None:
+            _add_item(menu, "Extract Here", lambda: on_extract(first))
         _add_item(menu, "Move to Trash  (Del)", lambda: on_trash(selected))
         _add_item(menu, "Delete Permanently", lambda: on_delete_perm(selected))
 
@@ -129,6 +141,9 @@ def build_context_menu(
             _add_item(menu, "Add to Bookmarks", lambda: on_add_bookmark(first))
             if first.path:
                 _add_item(menu, "Open Terminal Here", lambda: open_terminal_in(first.path))
+        if len(selected) == 1 and on_properties is not None:
+            _add_sep(menu)
+            _add_item(menu, "Properties…  (Alt+Enter)", lambda: on_properties(first))
     else:
         _add_item(menu, "New Folder…", on_new_folder)
 
@@ -175,6 +190,8 @@ def build_context_menu(
         _add_item(menu, "Select All", on_select_all)
         if current_path and os.path.isdir(current_path):
             _add_sep(menu)
+            if on_deep_search is not None:
+                _add_item(menu, "Search Subfolders…  (Ctrl+Shift+F)", on_deep_search)
             _add_item(menu, "Open Terminal Here", lambda: open_terminal_in(current_path))
 
     menu.show_all()

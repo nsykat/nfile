@@ -10,16 +10,20 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, Gtk
 
 from nfile import __app_name__
+from nfile.batch_rename import BatchRenameDialog
 from nfile.clipboard import FileClipboard
 from nfile.menus import build_context_menu, show_open_with_dialog
 from nfile.model import FileEntry
 from nfile.nos_integration import open_terminal_in
+from nfile.ops.archive import extract_here_async, prompt_compress_dialog
 from nfile.ops.queue import OpsQueue
 from nfile.ops.undo import UndoRecord, UndoStack
 from nfile.pane import FilePane
 from nfile.pathbar import PathBar
 from nfile.preview.pane import PreviewPane
 from nfile.preview.quicklook import QuickLookWindow
+from nfile.properties import PropertiesDialog
+from nfile.search import DeepSearchDialog
 from nfile.settings import Settings
 from nfile.sidebar import Sidebar
 from nfile.statusbar import StatusBar
@@ -671,6 +675,40 @@ class NFileWindow(Gtk.ApplicationWindow):
         if other is not None:
             other.navigate(entry.uri)
 
+    def _open_properties(self, entry: FileEntry) -> None:
+        dlg = PropertiesDialog(self, entry)
+        dlg.run()
+        dlg.destroy()
+        self.reload_all()
+
+    def _open_batch_rename(self, entries: List[FileEntry]) -> None:
+        BatchRenameDialog(self, entries, self.reload_all)
+
+    def _compress_entries(self, entries: List[FileEntry]) -> None:
+        paths = [e.path for e in entries if e.path]
+        dest = self.active_pane.local_path
+        if not paths or not dest:
+            return
+        def _done(err):
+            if err:
+                self._show_error("Compression Failed", err)
+            self.reload_all()
+        prompt_compress_dialog(self, paths, dest, _done)
+
+    def _extract_entry(self, entry: FileEntry) -> None:
+        if not entry.path:
+            return
+        def _done(err):
+            if err:
+                self._show_error("Extraction Failed", err)
+            self.reload_all()
+        extract_here_async(entry.path, _done)
+
+    def _open_deep_search(self) -> None:
+        root = self.active_pane.local_path
+        if root and os.path.isdir(root):
+            DeepSearchDialog(self, root, lambda p: self.active_pane.navigate(p))
+
     def _show_context_menu(self, pane: FilePane, selected: List[FileEntry], event: Gdk.EventButton) -> None:
         menu = build_context_menu(
             selected=selected,
@@ -691,6 +729,11 @@ class NFileWindow(Gtk.ApplicationWindow):
             on_paste=self.paste_into,
             on_duplicate=self.duplicate_selected,
             on_rename=self.rename_entry,
+            on_batch_rename=self._open_batch_rename,
+            on_compress=self._compress_entries,
+            on_extract=self._extract_entry,
+            on_properties=self._open_properties,
+            on_deep_search=self._open_deep_search,
             on_trash=self.trash_selected,
             on_delete_perm=self.delete_permanent_selected,
             on_restore=self.restore_selected,
@@ -727,8 +770,16 @@ class NFileWindow(Gtk.ApplicationWindow):
         if ctrl and key == Gdk.KEY_l:
             self.pathbar.enter_edit_mode()
             return True
+        if ctrl and shift and key in (Gdk.KEY_F, Gdk.KEY_f):
+            self._open_deep_search()
+            return True
         if ctrl and key == Gdk.KEY_f:
             self._btn_search.set_active(True)
+            return True
+        if alt and key == Gdk.KEY_Return:
+            sel = self.active_pane.get_selected()
+            if len(sel) == 1:
+                self._open_properties(sel[0])
             return True
         if ctrl and key == Gdk.KEY_h:
             self._btn_hidden.set_active(not self._btn_hidden.get_active())
