@@ -243,9 +243,10 @@ class NFileWindow(Gtk.ApplicationWindow):
 
         slot = _TabSlot(split, left, right)
 
-        tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        lbl = Gtk.Label(label=left.short_title)
-        lbl.set_max_width_chars(20)
+        tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lbl = Gtk.Label(label=left.short_title, xalign=0)
+        lbl.set_width_chars(8)
+        lbl.set_max_width_chars(22)
         lbl.set_ellipsize(3)
         slot.tab_label = lbl
         close_btn = Gtk.Button()
@@ -253,7 +254,7 @@ class NFileWindow(Gtk.ApplicationWindow):
         close_btn.set_tooltip_text("Close Tab (Ctrl+W)")
         close_btn.add(Gtk.Image.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU))
         close_btn.connect("clicked", lambda _b, s=slot: self.close_tab(s))
-        tab_box.pack_start(lbl, False, False, 0)
+        tab_box.pack_start(lbl, True, True, 2)
         tab_box.pack_end(close_btn, False, False, 0)
         tab_box.show_all()
 

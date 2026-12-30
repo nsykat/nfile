@@ -305,6 +305,10 @@ progressbar.nfile-prog progress {
 }
 
 /* Tabs */
+notebook.nfile-tabs {
+    background-color: #0d1426;
+}
+
 notebook.nfile-tabs header {
     background-color: rgba(11, 17, 34, 0.96);
     border-bottom: 1px solid rgba(148, 163, 184, 0.14);
