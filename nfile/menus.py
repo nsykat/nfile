@@ -1,4 +1,4 @@
-"""Context menus for files, folders, and empty directory space."""
+"""Context menus for files, folders, Trash, and empty directory space."""
 from __future__ import annotations
 
 import os
@@ -7,7 +7,7 @@ from typing import Callable, List
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gio, Gtk
+from gi.repository import Gdk, Gtk
 
 from nfile.model import FileEntry
 from nfile.nos_integration import get_smart_actions, open_terminal_in
@@ -30,12 +30,42 @@ def _copy_text(text: str) -> None:
     clip.store()
 
 
+def _list_templates() -> List[tuple[str, str]]:
+    tdir = os.path.expanduser("~/Templates")
+    if not os.path.isdir(tdir):
+        return []
+    out = []
+    try:
+        for fn in sorted(os.listdir(tdir)):
+            fp = os.path.join(tdir, fn)
+            if os.path.isfile(fp) and not fn.startswith("."):
+                out.append((fn, fp))
+    except OSError:
+        pass
+    return out
+
+
 def build_context_menu(
     selected: List[FileEntry],
     current_path: str | None,
+    is_trash: bool,
     show_hidden: bool,
+    can_paste: bool,
+    undo_label: str | None,
     on_open: Callable[[FileEntry], None],
     on_open_with: Callable[[FileEntry], None],
+    on_new_folder: Callable[[], None],
+    on_new_file: Callable[[str | None], None],
+    on_cut: Callable[[List[FileEntry]], None],
+    on_copy: Callable[[List[FileEntry]], None],
+    on_paste: Callable[[str | None], None],
+    on_duplicate: Callable[[List[FileEntry]], None],
+    on_rename: Callable[[FileEntry], None],
+    on_trash: Callable[[List[FileEntry]], None],
+    on_delete_perm: Callable[[List[FileEntry]], None],
+    on_restore: Callable[[List[FileEntry]], None],
+    on_empty_trash: Callable[[], None],
+    on_undo: Callable[[], None],
     on_toggle_hidden: Callable[[], None],
     on_select_all: Callable[[], None],
     on_set_view: Callable[[str], None],
@@ -44,29 +74,72 @@ def build_context_menu(
 ) -> Gtk.Menu:
     menu = Gtk.Menu()
 
+    if is_trash:
+        if selected:
+            _add_item(menu, "Restore", lambda: on_restore(selected))
+            _add_item(menu, "Delete Permanently", lambda: on_delete_perm(selected))
+            _add_sep(menu)
+        _add_item(menu, "Empty Trash", on_empty_trash)
+        _add_sep(menu)
+        _add_item(menu, "Select All", on_select_all)
+        menu.show_all()
+        return menu
+
     if selected:
         first = selected[0]
-        _add_item(menu, "Open" if len(selected) == 1 else f"Open ({len(selected)})", lambda: [on_open(e) for e in selected])
+        _add_item(
+            menu,
+            "Open" if len(selected) == 1 else f"Open ({len(selected)})",
+            lambda: [on_open(e) for e in selected],
+        )
         if len(selected) == 1:
             _add_item(menu, "Open With…", lambda: on_open_with(first))
-
-            # NOS smart actions (auto-hidden on distros without NOS helpers)
             smart = get_smart_actions(first.path or "", first.is_dir)
             if smart:
                 _add_sep(menu)
                 for lbl, cb in smart:
                     _add_item(menu, lbl, cb)
 
-            if first.is_dir:
-                _add_sep(menu)
-                _add_item(menu, "Add to Bookmarks", lambda: on_add_bookmark(first))
-                if first.path:
-                    _add_item(menu, "Open Terminal Here", lambda: open_terminal_in(first.path))
+        _add_sep(menu)
+        _add_item(menu, "Cut", lambda: on_cut(selected))
+        _add_item(menu, "Copy", lambda: on_copy(selected))
+        if len(selected) == 1 and first.is_dir and can_paste:
+            _add_item(menu, "Paste Into Folder", lambda: on_paste(first.uri))
+        _add_item(menu, "Duplicate", lambda: on_duplicate(selected))
+
+        _add_sep(menu)
+        if len(selected) == 1:
+            _add_item(menu, "Rename…  (F2)", lambda: on_rename(first))
+        _add_item(menu, "Move to Trash  (Del)", lambda: on_trash(selected))
+        _add_item(menu, "Delete Permanently", lambda: on_delete_perm(selected))
 
         _add_sep(menu)
         paths_text = "\n".join(e.path or e.uri for e in selected)
         _add_item(menu, "Copy Path" if len(selected) == 1 else "Copy Paths", lambda: _copy_text(paths_text))
+        if len(selected) == 1 and first.is_dir:
+            _add_item(menu, "Add to Bookmarks", lambda: on_add_bookmark(first))
+            if first.path:
+                _add_item(menu, "Open Terminal Here", lambda: open_terminal_in(first.path))
     else:
+        _add_item(menu, "New Folder…", on_new_folder)
+
+        new_doc_sub = Gtk.Menu()
+        _add_item(new_doc_sub, "Empty File", lambda: on_new_file(None))
+        templates = _list_templates()
+        if templates:
+            _add_sep(new_doc_sub)
+            for tname, tpath in templates:
+                _add_item(new_doc_sub, tname, lambda tp=tpath: on_new_file(tp))
+        new_doc_root = Gtk.MenuItem(label="New Document")
+        new_doc_root.set_submenu(new_doc_sub)
+        menu.append(new_doc_root)
+
+        _add_sep(menu)
+        _add_item(menu, "Paste", lambda: on_paste(None), sensitive=can_paste)
+        if undo_label:
+            _add_item(menu, f"Undo {undo_label}", on_undo)
+
+        _add_sep(menu)
         view_sub = Gtk.Menu()
         _add_item(view_sub, "Icon Grid", lambda: on_set_view("grid"))
         _add_item(view_sub, "Detailed List", lambda: on_set_view("list"))

@@ -54,6 +54,12 @@ class GridView(Gtk.ScrolledWindow):
         self._iv.connect("item-activated", self._handle_activate)
         self._iv.connect("selection-changed", self._handle_selection)
         self._iv.connect("button-press-event", self._handle_button)
+        self._iv.enable_model_drag_source(
+            Gdk.ModifierType.BUTTON1_MASK,
+            [Gtk.TargetEntry.new("text/uri-list", 0, 1)],
+            Gdk.DragAction.COPY | Gdk.DragAction.MOVE,
+        )
+        self._iv.connect("drag-data-get", self._handle_drag_get)
         self.add(self._iv)
 
     def _apply_item_width(self) -> None:
@@ -126,3 +132,8 @@ class GridView(Gtk.ScrolledWindow):
             sel = []
         self._on_context_menu(sel, event)
         return True
+
+    def _handle_drag_get(self, _iv, _ctx, sel_data, _info, _time) -> None:
+        uris = [e.uri for e in self.get_selected()]
+        if uris:
+            sel_data.set_uris(uris)

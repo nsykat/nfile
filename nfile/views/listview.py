@@ -85,6 +85,12 @@ class ListView(Gtk.ScrolledWindow):
 
         self._tv.connect("row-activated", self._handle_activate)
         self._tv.connect("button-press-event", self._handle_button)
+        self._tv.enable_model_drag_source(
+            Gdk.ModifierType.BUTTON1_MASK,
+            [Gtk.TargetEntry.new("text/uri-list", 0, 1)],
+            Gdk.DragAction.COPY | Gdk.DragAction.MOVE,
+        )
+        self._tv.connect("drag-data-get", self._handle_drag_get)
         self.add(self._tv)
 
     def set_icon_size(self, size: int) -> None:
@@ -154,3 +160,8 @@ class ListView(Gtk.ScrolledWindow):
             sel = []
         self._on_context_menu(sel, event)
         return True
+
+    def _handle_drag_get(self, _tv, _ctx, sel_data, _info, _time) -> None:
+        uris = [e.uri for e in self.get_selected()]
+        if uris:
+            sel_data.set_uris(uris)

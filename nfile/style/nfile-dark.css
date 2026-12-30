@@ -284,3 +284,22 @@ menuitem:hover {
     color: #64748b;
     font-size: 9.2pt;
 }
+
+/* Operations Progress Bar */
+.nfile-progress-bar {
+    background-color: rgba(15, 23, 42, 0.96);
+    border-top: 1px solid rgba(56, 189, 248, 0.30);
+    padding: 5px 12px;
+}
+
+progressbar.nfile-prog trough {
+    min-height: 6px;
+    border-radius: 3px;
+    background-color: rgba(148, 163, 184, 0.22);
+}
+
+progressbar.nfile-prog progress {
+    min-height: 6px;
+    border-radius: 3px;
+    background-color: #38bdf8;
+}
