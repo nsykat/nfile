@@ -18,11 +18,14 @@ class PathBar(Gtk.Stack):
         self._current_uri = ""
         self.set_transition_type(Gtk.StackTransitionType.NONE)
         self.set_hexpand(True)
+        self.set_valign(Gtk.Align.CENTER)
 
         # Breadcrumb mode
         crumb_outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        crumb_outer.set_valign(Gtk.Align.CENTER)
         crumb_outer.get_style_context().add_class("nfile-pathbar")
         self._crumb_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self._crumb_box.set_valign(Gtk.Align.CENTER)
         crumb_outer.pack_start(self._crumb_box, False, False, 0)
 
         # Clicking empty space switches to editable entry
@@ -41,6 +44,7 @@ class PathBar(Gtk.Stack):
 
         # Editable text entry mode
         self._entry = Gtk.Entry()
+        self._entry.set_valign(Gtk.Align.CENTER)
         self._entry.get_style_context().add_class("nfile-entry")
         self._entry.connect("activate", self._on_activate)
         self._entry.connect("key-press-event", self._on_entry_key)

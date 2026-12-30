@@ -86,6 +86,7 @@ class NFileWindow(Gtk.ApplicationWindow):
 
         # Right-side inline Search box (Ctrl+F focuses it)
         self._search_entry = Gtk.SearchEntry()
+        self._search_entry.set_valign(Gtk.Align.CENTER)
         self._search_entry.get_style_context().add_class("nfile-search")
         self._search_entry.set_placeholder_text("Search folder…")
         self._search_entry.set_size_request(190, -1)
@@ -183,6 +184,7 @@ class NFileWindow(Gtk.ApplicationWindow):
 
     def _make_tool_btn(self, icon_name: str, tooltip: str, cb) -> Gtk.Button:
         btn = Gtk.Button()
+        btn.set_valign(Gtk.Align.CENTER)
         btn.get_style_context().add_class("nfile-tool")
         btn.set_tooltip_text(tooltip)
         btn.add(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU))

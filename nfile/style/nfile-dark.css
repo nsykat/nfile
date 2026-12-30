@@ -51,8 +51,8 @@ button.nfile-tool:disabled {
     background-color: rgba(9, 14, 29, 0.88);
     border: 1px solid rgba(148, 163, 184, 0.22);
     border-radius: 8px;
-    padding: 1px 4px;
-    min-height: 26px;
+    padding: 0px 4px;
+    min-height: 28px;
 }
 
 button.nfile-crumb {
@@ -61,8 +61,8 @@ button.nfile-crumb {
     border: none;
     border-radius: 6px;
     color: #cbd5e1;
-    padding: 1px 6px;
-    min-height: 20px;
+    padding: 0px 6px;
+    min-height: 22px;
     font-weight: 500;
     box-shadow: none;
 }
@@ -90,8 +90,8 @@ entry.nfile-search {
     border-radius: 8px;
     color: #f8fafc;
     caret-color: #38bdf8;
-    padding: 2px 8px;
-    min-height: 24px;
+    padding: 0px 8px;
+    min-height: 28px;
     font-size: 9pt;
     box-shadow: none;
 }
