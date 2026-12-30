@@ -63,8 +63,9 @@ class PropertiesDialog(Gtk.Dialog):
         )
         self.entry = entry
         self._cancel = threading.Event()
-        self.set_default_size(460, 400)
+        self.set_default_size(460, 420)
         self.set_border_width(12)
+        self.get_style_context().add_class("nfile-root")
 
         nb = Gtk.Notebook()
         nb.get_style_context().add_class("nfile-tabs")
@@ -77,7 +78,8 @@ class PropertiesDialog(Gtk.Dialog):
                 nb.append_page(self._build_checksums(), Gtk.Label(label="Checksums"))
 
         self.get_content_area().pack_start(nb, True, True, 0)
-        self.add_button("Close", Gtk.ResponseType.CLOSE)
+        close_btn = self.add_button("Close", Gtk.ResponseType.CLOSE)
+        close_btn.get_style_context().add_class("nfile-tool")
         self.connect("destroy", lambda *_: self._cancel.set())
         self.show_all()
 

@@ -77,6 +77,8 @@ class DesktopWindow(Gtk.Window):
         self.set_default_size(self._sw, self._sh)
         self.move(0, 0)
         self.resize(self._sw, self._sh)
+        screen.connect("size-changed", self._on_screen_resized)
+        screen.connect("monitors-changed", self._on_screen_resized)
 
         self._wp_pb: Optional[GdkPixbuf.Pixbuf] = None
         self._reload_wallpaper()
@@ -123,6 +125,19 @@ class DesktopWindow(Gtk.Window):
         for sig in ("mount-added", "mount-removed"):
             self._vol_mon.connect(sig, lambda *_: GLib.idle_add(self._reload_items))
 
+        self._reload_items()
+
+    def _on_screen_resized(self, screen: Gdk.Screen) -> None:
+        nw = screen.get_width()
+        nh = screen.get_height()
+        if nw <= 0 or nh <= 0 or (nw == self._sw and nh == self._sh):
+            return
+        self._sw = nw
+        self._sh = nh
+        self.move(0, 0)
+        self.resize(nw, nh)
+        self._reload_wallpaper()
+        self._bg_area.queue_draw()
         self._reload_items()
 
     def _reload_wallpaper(self) -> None:
