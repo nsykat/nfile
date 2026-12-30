@@ -95,6 +95,6 @@ def main(argv: List[str] | None = None) -> int:
         Gtk.main()
         return 0
     GLib.set_prgname("org.nos.NFile")
-    GLib.set_application_name("nfile")
+    GLib.set_application_name("org.nos.NFile")
     app = NFileApplication()
     return int(app.run(args))

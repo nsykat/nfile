@@ -61,6 +61,7 @@ class NFileWindow(Gtk.ApplicationWindow):
         h = max(600, int(settings.get("window_height", 700)))
         self._is_maximized = bool(settings.get("window_maximized", False))
         self._mapped_once = False
+        self._geometry_saved = False
         self._pending_maximize = self._is_maximized
         self.set_default_size(w, h)
         self.set_size_request(720, 460)
@@ -70,6 +71,10 @@ class NFileWindow(Gtk.ApplicationWindow):
             self.maximize()
         self.connect("map-event", self._on_map_event)
         self.connect("window-state-event", self._on_window_state)
+        self.connect("delete-event", self._on_delete_event)
+        self.set_wmclass("org.nos.NFile", "org.nos.NFile")
+        self.set_skip_taskbar_hint(False)
+        self.set_skip_pager_hint(False)
         self.set_icon_name("org.nos.NFile")
         self.get_style_context().add_class("nfile-root")
 
@@ -1125,7 +1130,11 @@ class NFileWindow(Gtk.ApplicationWindow):
             self._is_maximized = is_max
         return False
 
-    def _on_destroy(self, *_args) -> None:
+    def _save_window_geometry(self) -> None:
+        gdk_win = self.get_window()
+        if gdk_win is not None:
+            is_max = bool(gdk_win.get_state() & Gdk.WindowState.MAXIMIZED)
+            self._is_maximized = is_max
         self.settings.set("window_maximized", self._is_maximized, autosave=False)
         if not self._is_maximized:
             w, h = self.get_size()
@@ -1136,6 +1145,15 @@ class NFileWindow(Gtk.ApplicationWindow):
         if 150 <= sb_pos <= 420:
             self.settings.set("sidebar_width", sb_pos, autosave=False)
         self.settings.save()
+
+    def _on_delete_event(self, *_args) -> bool:
+        self._save_window_geometry()
+        self._geometry_saved = True
+        return False
+
+    def _on_destroy(self, *_args) -> None:
+        if not self._geometry_saved:
+            self._save_window_geometry()
         self.ops.cancel()
         for slot in self._tabs:
             slot.left.cleanup()
