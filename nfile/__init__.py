@@ -2,4 +2,4 @@
 
 __app_id__ = "org.nos.NFile"
 __app_name__ = "nfile"
-__version__ = "0.6.4"
+__version__ = "0.6.5"

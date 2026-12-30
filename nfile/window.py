@@ -56,10 +56,12 @@ class NFileWindow(Gtk.ApplicationWindow):
         self._dual_pane = bool(settings.get("dual_pane", False))
         self.view_mode = str(settings.get("view_mode", "grid"))
 
-        self.set_default_size(
-            int(settings.get("window_width", 1120)),
-            int(settings.get("window_height", 700)),
-        )
+        w = max(920, int(settings.get("window_width", 1120)))
+        h = max(600, int(settings.get("window_height", 700)))
+        self.set_default_size(w, h)
+        self.set_size_request(720, 460)
+        self.resize(w, h)
+        self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("org.nos.NFile")
         self.get_style_context().add_class("nfile-root")
 
@@ -910,9 +912,12 @@ class NFileWindow(Gtk.ApplicationWindow):
 
     def _on_destroy(self, *_args) -> None:
         w, h = self.get_size()
-        self.settings.set("window_width", w, autosave=False)
-        self.settings.set("window_height", h, autosave=False)
-        self.settings.set("sidebar_width", self._main_paned.get_position(), autosave=False)
+        if w >= 720 and h >= 460:
+            self.settings.set("window_width", w, autosave=False)
+            self.settings.set("window_height", h, autosave=False)
+        sb_pos = self._main_paned.get_position()
+        if 150 <= sb_pos <= 420:
+            self.settings.set("sidebar_width", sb_pos, autosave=False)
         self.settings.save()
         self.ops.cancel()
         for slot in self._tabs:

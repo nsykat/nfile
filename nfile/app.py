@@ -9,7 +9,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gio, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 from nfile import __app_id__
 from nfile.dbus_service import FileManager1Service
@@ -74,6 +74,8 @@ class NFileApplication(Gtk.Application):
 
 
 def main(argv: List[str] | None = None) -> int:
+    GLib.set_prgname("org.nos.NFile")
+    GLib.set_application_name("nfile")
     args = list(sys.argv if argv is None else argv)
     if "--desktop" in args:
         import subprocess
