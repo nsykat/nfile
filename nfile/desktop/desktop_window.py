@@ -87,6 +87,14 @@ class DesktopWindow(Gtk.Window):
         self._drag_start_root: Tuple[float, float] = (0.0, 0.0)
         self._drag_origin: Tuple[int, int] = (0, 0)
         self._drag_moved: bool = False
+        self._last_menu_time: int = -1
+
+        self.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.BUTTON_RELEASE_MASK
+            | Gdk.EventMask.POINTER_MOTION_MASK
+        )
+        self.connect("button-press-event", self._on_window_press)
 
         overlay = Gtk.Overlay()
         self._bg_area = Gtk.DrawingArea()
@@ -99,10 +107,6 @@ class DesktopWindow(Gtk.Window):
         overlay.add_overlay(self._fixed)
         overlay.set_overlay_pass_through(self._fixed, False)
         self.add(overlay)
-
-        # Allow clicking empty space on the overlay to pass through to bg_area
-        self._fixed.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
-        self._fixed.connect("button-press-event", self._on_bg_press)
 
         self.connect("key-press-event", self._on_key_press)
 
@@ -375,12 +379,26 @@ class DesktopWindow(Gtk.Window):
             return True
         return False
 
+    def _on_window_press(self, _w, event: Gdk.EventButton) -> bool:
+        # Fallback handler when clicks bubble past DrawingArea / empty space
+        if event.button == 3 and event.time != self._last_menu_time:
+            self._selected.clear()
+            self._update_selection_styles()
+            self._show_desktop_menu(event)
+            return True
+        if event.button == 1:
+            self._selected.clear()
+            self._update_selection_styles()
+        return False
+
     def _on_bg_press(self, _w, event: Gdk.EventButton) -> bool:
         if event.button == 1:
             self._selected.clear()
             self._update_selection_styles()
             return False
         if event.button == 3:
+            if event.time == self._last_menu_time:
+                return True
             self._selected.clear()
             self._update_selection_styles()
             self._show_desktop_menu(event)
@@ -467,6 +485,8 @@ class DesktopWindow(Gtk.Window):
             self._add_mi(menu, "Copy Path", lambda: Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(item.path, -1))
         if item.entry is not None:
             self._add_mi(menu, "Properties…", lambda: self._show_props(item.entry))
+        self._last_menu_time = int(event.time)
+        menu.attach_to_widget(self, None)
         menu.show_all()
         menu.popup_at_pointer(event)
 
@@ -564,6 +584,8 @@ class DesktopWindow(Gtk.Window):
         menu.append(Gtk.SeparatorMenuItem())
         menu.append(self._make_icon_mi("Open in Terminal", "utilities-terminal-symbolic", lambda: open_terminal_in(self._desktop_dir)))
 
+        self._last_menu_time = int(event.time)
+        menu.attach_to_widget(self, None)
         menu.show_all()
         menu.popup_at_pointer(event)
 
