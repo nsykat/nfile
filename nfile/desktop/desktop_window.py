@@ -295,22 +295,31 @@ class DesktopWindow(Gtk.Window):
         if self._positions.auto_arrange:
             raw_items.sort(key=_sort_key)
 
-        # Place items at saved coordinates or next free column slot
+        # Place items at saved coordinates or next free column slot (never overlap!)
+        dirty_pos = False
         for item in raw_items:
             saved = None if self._positions.auto_arrange else self._positions.get(item.key)
             if saved is not None:
                 x, y = saved
                 x = max(8, min(x, max(8, self._sw - GRID_W)))
                 y = max(36, min(y, max(36, self._sh - GRID_H - 40)))
+                collides = any(abs(x - ux) < GRID_W // 2 and abs(y - uy) < GRID_H // 2 for ux, uy in used)
+                if collides:
+                    x, y = next_free_slot(used, self._sh, self._sw)
+                    self._positions.set(item.key, x, y)
+                    dirty_pos = True
             else:
                 x, y = next_free_slot(used, self._sh, self._sw)
                 self._positions.set(item.key, x, y)
+                dirty_pos = True
             used.add((x, y))
             item.x, item.y = x, y
             widget = self._build_item_widget(item)
             item.widget = widget
             self._fixed.put(widget, x, y)
             self._items[item.key] = item
+        if dirty_pos:
+            self._positions.save()
 
         self._selected = {k for k in self._selected if k in self._items}
         self._fixed.show_all()
