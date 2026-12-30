@@ -304,9 +304,70 @@ progressbar.nfile-prog progress {
     background-color: #38bdf8;
 }
 
+/* Slim Command Bar (Windows 11-inspired features, NOS dark-glass style) */
+.nfile-cmdbar {
+    background-color: rgba(13, 20, 38, 0.94);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    padding: 4px 10px;
+    min-height: 36px;
+}
+
+button.nfile-cmd-btn {
+    background-image: none;
+    background-color: transparent;
+    color: #dbeafe;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 4px 8px;
+    min-height: 26px;
+    min-width: 26px;
+    font-size: 9.2pt;
+    box-shadow: none;
+}
+
+button.nfile-cmd-btn:hover {
+    background-color: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.34);
+    color: #ffffff;
+}
+
+button.nfile-cmd-btn:active,
+button.nfile-cmd-btn:checked {
+    background-color: rgba(14, 165, 233, 0.28);
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #ffffff;
+}
+
+button.nfile-cmd-btn:disabled {
+    opacity: 0.32;
+}
+
+separator.nfile-cmd-sep {
+    background-color: rgba(148, 163, 184, 0.18);
+    min-width: 1px;
+    margin: 5px 2px;
+}
+
 /* Tabs */
 notebook.nfile-tabs {
     background-color: #0d1426;
+}
+
+button.nfile-tab-add {
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    border-radius: 7px;
+    color: #94a3b8;
+    padding: 2px 7px;
+    margin: 2px 4px;
+    min-height: 22px;
+    box-shadow: none;
+}
+
+button.nfile-tab-add:hover {
+    background-color: rgba(56, 189, 248, 0.20);
+    color: #ffffff;
 }
 
 notebook.nfile-tabs header {

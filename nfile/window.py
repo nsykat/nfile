@@ -7,7 +7,7 @@ from typing import List, Optional
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gio, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 from nfile import __app_name__
 from nfile.batch_rename import BatchRenameDialog
@@ -42,6 +42,7 @@ class _TabSlot:
         self.right = right
         self.active: FilePane = left
         self.tab_label: Optional[Gtk.Label] = None
+        self.tab_icon: Optional[Gtk.Image] = None
 
 
 class NFileWindow(Gtk.ApplicationWindow):
@@ -74,70 +75,35 @@ class NFileWindow(Gtk.ApplicationWindow):
         self._btn_back = self._make_tool_btn("go-previous-symbolic", "Back (Alt+Left)", lambda: self.active_pane.go_back())
         self._btn_fwd = self._make_tool_btn("go-next-symbolic", "Forward (Alt+Right)", lambda: self.active_pane.go_forward())
         self._btn_up = self._make_tool_btn("go-up-symbolic", "Parent Folder (Alt+Up / Backspace)", lambda: self.active_pane.go_up())
+        self._btn_refresh = self._make_tool_btn("view-refresh-symbolic", "Refresh (F5)", self.reload_all)
         header.pack_start(self._btn_back)
         header.pack_start(self._btn_fwd)
         header.pack_start(self._btn_up)
+        header.pack_start(self._btn_refresh)
 
         self.pathbar = PathBar(lambda uri: self.active_pane.navigate(uri))
         header.set_custom_title(self.pathbar)
 
-        # Right-side header toggles: Preview (F9), Split (F3), Search (Ctrl+F), Hidden (Ctrl+H), New Tab, New Folder
-        self._btn_preview = Gtk.ToggleButton()
-        self._btn_preview.get_style_context().add_class("nfile-tool")
-        self._btn_preview.set_tooltip_text("Toggle Preview Pane (F9)")
-        self._btn_preview.add(Gtk.Image.new_from_icon_name("dialog-information-symbolic", Gtk.IconSize.MENU))
-        self._btn_preview.set_active(bool(settings.get("show_preview", False)))
-        self._btn_preview.connect("toggled", self._on_preview_toggled)
-        header.pack_end(self._btn_preview)
+        # Right-side inline Search box (Ctrl+F focuses it)
+        self._search_entry = Gtk.SearchEntry()
+        self._search_entry.get_style_context().add_class("nfile-search")
+        self._search_entry.set_placeholder_text("Search folder…")
+        self._search_entry.set_size_request(190, -1)
+        self._search_entry.set_tooltip_text("Filter current folder (Ctrl+F)")
+        self._search_entry.connect("search-changed", self._on_search_changed)
+        self._search_entry.connect("stop-search", self._on_search_stop)
+        header.pack_end(self._search_entry)
 
-        self._btn_split = Gtk.ToggleButton()
-        self._btn_split.get_style_context().add_class("nfile-tool")
-        self._btn_split.set_tooltip_text("Toggle Dual-Pane Split View (F3)")
-        self._btn_split.add(Gtk.Image.new_from_icon_name("view-dual-symbolic", Gtk.IconSize.MENU))
-        self._btn_split.set_active(self._dual_pane)
-        self._btn_split.connect("toggled", self._on_split_toggled)
-        header.pack_end(self._btn_split)
-
-        self._btn_search = Gtk.ToggleButton()
-        self._btn_search.get_style_context().add_class("nfile-tool")
-        self._btn_search.set_tooltip_text("Filter current folder (Ctrl+F)")
-        self._btn_search.add(Gtk.Image.new_from_icon_name("system-search-symbolic", Gtk.IconSize.MENU))
-        self._btn_search.connect("toggled", self._on_search_toggled)
-        header.pack_end(self._btn_search)
-
-        self._btn_hidden = Gtk.ToggleButton()
-        self._btn_hidden.get_style_context().add_class("nfile-tool")
-        self._btn_hidden.set_tooltip_text("Show Hidden Files (Ctrl+H)")
-        self._btn_hidden.add(Gtk.Image.new_from_icon_name("view-reveal-symbolic", Gtk.IconSize.MENU))
-        self._btn_hidden.set_active(bool(settings.get("show_hidden", False)))
-        self._btn_hidden.connect("toggled", self._on_hidden_toggled)
-        header.pack_end(self._btn_hidden)
-
-        btn_mkdir = self._make_tool_btn("folder-new-symbolic", "New Folder (Ctrl+Shift+N)", self.create_new_folder)
-        header.pack_end(btn_mkdir)
-
-        btn_new_tab = self._make_tool_btn("tab-new-symbolic", "New Tab (Ctrl+T)", lambda: self.add_tab(self.active_pane.current_uri))
-        header.pack_end(btn_new_tab)
-
-        btn_prefs = self._make_tool_btn("emblem-system-symbolic", "Preferences (Ctrl+,)", self.open_preferences)
-        header.pack_end(btn_prefs)
+        # Hidden toggle state kept for shortcuts/menus
+        self._show_hidden = bool(settings.get("show_hidden", False))
 
         # Main vertical layout
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(vbox)
 
-        # Collapsible search/filter bar
-        self._search_revealer = Gtk.Revealer()
-        search_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        search_box.set_border_width(6)
-        self._search_entry = Gtk.SearchEntry()
-        self._search_entry.get_style_context().add_class("nfile-search")
-        self._search_entry.set_placeholder_text("Filter files in active pane…")
-        self._search_entry.connect("search-changed", lambda *_: self.active_pane.set_search_query(self._search_entry.get_text()))
-        self._search_entry.connect("stop-search", lambda *_: self._btn_search.set_active(False))
-        search_box.pack_start(self._search_entry, True, True, 0)
-        self._search_revealer.add(search_box)
-        vbox.pack_start(self._search_revealer, False, False, 0)
+        # Slim Command / Action Bar (features inspired by modern Explorer, NOS dark-glass style)
+        cmdbar = self._build_command_bar()
+        vbox.pack_start(cmdbar, False, False, 0)
 
         # Main horizontal layout: Sidebar | Tabs(Left/Right Panes) | PreviewPane
         self._main_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
@@ -151,6 +117,15 @@ class NFileWindow(Gtk.ApplicationWindow):
         self.notebook.set_scrollable(True)
         self.notebook.set_show_border(False)
         self.notebook.connect("switch-page", self._on_tab_switched)
+
+        btn_tab_add = Gtk.Button()
+        btn_tab_add.get_style_context().add_class("nfile-tab-add")
+        btn_tab_add.set_tooltip_text("New Tab (Ctrl+T)")
+        btn_tab_add.add(Gtk.Image.new_from_icon_name("list-add-symbolic", Gtk.IconSize.MENU))
+        btn_tab_add.connect("clicked", lambda *_: self.add_tab(self.active_pane.current_uri))
+        btn_tab_add.show_all()
+        self.notebook.set_action_widget(btn_tab_add, Gtk.PackType.END)
+
         self._right_paned.pack1(self.notebook, True, False)
 
         self.preview_pane = PreviewPane()
@@ -214,6 +189,184 @@ class NFileWindow(Gtk.ApplicationWindow):
         btn.connect("clicked", lambda *_: cb())
         return btn
 
+    def _make_cmd_btn(self, icon_name: str, tooltip: str, cb) -> Gtk.Button:
+        btn = Gtk.Button()
+        btn.get_style_context().add_class("nfile-cmd-btn")
+        btn.set_tooltip_text(tooltip)
+        btn.add(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU))
+        btn.connect("clicked", lambda *_: cb())
+        return btn
+
+    def _make_cmd_menu_btn(self, icon_name: str, label: str, tooltip: str, builder) -> Gtk.Button:
+        btn = Gtk.Button()
+        btn.get_style_context().add_class("nfile-cmd-btn")
+        btn.set_tooltip_text(tooltip)
+        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        inner.pack_start(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU), False, False, 0)
+        if label:
+            inner.pack_start(Gtk.Label(label=label), False, False, 0)
+            inner.pack_start(Gtk.Image.new_from_icon_name("pan-down-symbolic", Gtk.IconSize.MENU), False, False, 0)
+        btn.add(inner)
+
+        def _popup(b: Gtk.Button) -> None:
+            menu = builder()
+            menu.attach_to_widget(b, None)
+            menu.show_all()
+            menu.popup_at_widget(b, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
+
+        btn.connect("clicked", _popup)
+        return btn
+
+    def _cmd_sep(self) -> Gtk.Separator:
+        sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        sep.get_style_context().add_class("nfile-cmd-sep")
+        return sep
+
+    def _build_command_bar(self) -> Gtk.Box:
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        bar.get_style_context().add_class("nfile-cmdbar")
+
+        # + New dropdown
+        self._btn_new = self._make_cmd_menu_btn(
+            "list-add-symbolic", "New", "Create new folder, file, or tab", self._build_new_menu
+        )
+        bar.pack_start(self._btn_new, False, False, 0)
+        bar.pack_start(self._cmd_sep(), False, False, 4)
+
+        # Selection-aware quick actions
+        self._btn_cut = self._make_cmd_btn("edit-cut-symbolic", "Cut (Ctrl+X)", self.cut_selected)
+        self._btn_copy = self._make_cmd_btn("edit-copy-symbolic", "Copy (Ctrl+C)", self.copy_selected)
+        self._btn_paste = self._make_cmd_btn("edit-paste-symbolic", "Paste (Ctrl+V)", self.paste_into)
+        self._btn_rename = self._make_cmd_btn("document-edit-symbolic", "Rename (F2)", self._rename_first_selected)
+        self._btn_trash = self._make_cmd_btn("user-trash-symbolic", "Move to Trash (Delete)", self.trash_selected)
+        for b in (self._btn_cut, self._btn_copy, self._btn_paste, self._btn_rename, self._btn_trash):
+            bar.pack_start(b, False, False, 0)
+
+        bar.pack_start(self._cmd_sep(), False, False, 4)
+
+        # Sort & View dropdowns + Overflow menu
+        btn_sort = self._make_cmd_menu_btn(
+            "view-sort-ascending-symbolic", "Sort", "Sort items", self._build_sort_menu
+        )
+        btn_view = self._make_cmd_menu_btn(
+            "view-grid-symbolic", "View", "View layout & options", self._build_view_menu
+        )
+        btn_more = self._make_cmd_menu_btn(
+            "view-more-horizontal-symbolic", "", "More actions", self._build_more_menu
+        )
+        bar.pack_start(btn_sort, False, False, 0)
+        bar.pack_start(btn_view, False, False, 0)
+        bar.pack_start(btn_more, False, False, 0)
+
+        # Far right: Preview / Details toggle (F9)
+        self._btn_preview = Gtk.ToggleButton()
+        self._btn_preview.get_style_context().add_class("nfile-cmd-btn")
+        self._btn_preview.set_tooltip_text("Toggle Preview / Details Pane (F9)")
+        pv_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        pv_box.pack_start(Gtk.Image.new_from_icon_name("dialog-information-symbolic", Gtk.IconSize.MENU), False, False, 0)
+        pv_box.pack_start(Gtk.Label(label="Preview"), False, False, 0)
+        self._btn_preview.add(pv_box)
+        self._btn_preview.set_active(bool(self.settings.get("show_preview", False)))
+        self._btn_preview.connect("toggled", self._on_preview_toggled)
+        bar.pack_end(self._btn_preview, False, False, 0)
+
+        return bar
+
+    def _rename_first_selected(self) -> None:
+        sel = self.active_pane.get_selected()
+        if len(sel) == 1:
+            self.rename_entry(sel[0])
+
+    def _build_new_menu(self) -> Gtk.Menu:
+        menu = Gtk.Menu()
+        is_trash = self.active_pane.is_trash
+
+        def _add(label: str, cb, enabled: bool = True) -> None:
+            mi = Gtk.MenuItem(label=label)
+            mi.set_sensitive(enabled)
+            mi.connect("activate", lambda *_: cb())
+            menu.append(mi)
+
+        _add("Folder\t(Ctrl+Shift+N)", self.create_new_folder, not is_trash)
+        _add("Text Document", self.create_new_file, not is_trash)
+        tdir = os.path.expanduser("~/Templates")
+        if os.path.isdir(tdir):
+            tfiles = sorted(f for f in os.listdir(tdir) if not f.startswith(".") and os.path.isfile(os.path.join(tdir, f)))
+            if tfiles:
+                menu.append(Gtk.SeparatorMenuItem())
+                for tf in tfiles[:10]:
+                    full = os.path.join(tdir, tf)
+                    _add(os.path.splitext(tf)[0], lambda p=full: self.create_new_file(p), not is_trash)
+        menu.append(Gtk.SeparatorMenuItem())
+        _add("New Tab\t(Ctrl+T)", lambda: self.add_tab(self.active_pane.current_uri), True)
+        return menu
+
+    def _build_sort_menu(self) -> Gtk.Menu:
+        menu = Gtk.Menu()
+        cur = str(self.settings.get("sort_by", "name"))
+        asc = bool(self.settings.get("sort_asc", True))
+        for key, label in (("name", "Name"), ("size", "Size"), ("type", "Item type"), ("mtime", "Date modified")):
+            mi = Gtk.CheckMenuItem(label=label)
+            mi.set_active(cur == key)
+            mi.connect("activate", lambda _w, k=key: self.set_sort(k))
+            menu.append(mi)
+        menu.append(Gtk.SeparatorMenuItem())
+        mi_asc = Gtk.CheckMenuItem(label="Ascending")
+        mi_asc.set_active(asc)
+        mi_asc.connect("activate", lambda *_: self._set_sort_order(True))
+        menu.append(mi_asc)
+        mi_desc = Gtk.CheckMenuItem(label="Descending")
+        mi_desc.set_active(not asc)
+        mi_desc.connect("activate", lambda *_: self._set_sort_order(False))
+        menu.append(mi_desc)
+        return menu
+
+    def _set_sort_order(self, asc: bool) -> None:
+        self.settings.set("sort_asc", asc)
+        for slot in self._tabs:
+            slot.left.apply_filter_sort()
+            if slot.right is not None:
+                slot.right.apply_filter_sort()
+
+    def _build_view_menu(self) -> Gtk.Menu:
+        menu = Gtk.Menu()
+        for key, label in (("grid", "Grid icons\t(Ctrl+1)"), ("list", "Details list\t(Ctrl+2)"), ("compact", "Compact\t(Ctrl+3)")):
+            mi = Gtk.CheckMenuItem(label=label)
+            mi.set_active(self.view_mode == key)
+            mi.connect("activate", lambda _w, k=key: self.set_view_mode(k))
+            menu.append(mi)
+        menu.append(Gtk.SeparatorMenuItem())
+        mi_hid = Gtk.CheckMenuItem(label="Show hidden files\t(Ctrl+H)")
+        mi_hid.set_active(self._show_hidden)
+        mi_hid.connect("activate", lambda *_: self._toggle_hidden())
+        menu.append(mi_hid)
+        return menu
+
+    def _build_more_menu(self) -> Gtk.Menu:
+        menu = Gtk.Menu()
+        sel = self.active_pane.get_selected()
+
+        mi_split = Gtk.CheckMenuItem(label="Dual-pane split view\t(F3)")
+        mi_split.set_active(self._dual_pane)
+        mi_split.connect("activate", lambda *_: self._toggle_split())
+        menu.append(mi_split)
+
+        def _add(label: str, cb, enabled: bool = True) -> None:
+            mi = Gtk.MenuItem(label=label)
+            mi.set_sensitive(enabled)
+            mi.connect("activate", lambda *_: cb())
+            menu.append(mi)
+
+        _add("Deep search…\t(Ctrl+Shift+F)", self._open_deep_search, bool(self.active_pane.local_path))
+        _add("Open in Terminal\t(F4)", lambda: open_terminal_in(self.active_pane.local_path) if self.active_pane.local_path else None, bool(self.active_pane.local_path))
+        menu.append(Gtk.SeparatorMenuItem())
+        _add("Batch rename…", lambda: self._open_batch_rename(sel), len(sel) > 0 and not self.active_pane.is_trash)
+        _add("Properties…\t(Alt+Enter)", lambda: self._open_properties(sel[0]), len(sel) == 1)
+        menu.append(Gtk.SeparatorMenuItem())
+        _add("Connect to server…\t(Ctrl+K)", self.open_connect_server, True)
+        _add("Preferences…\t(Ctrl+,)", self.open_preferences, True)
+        return menu
+
     def _make_pane(self, uri: str) -> FilePane:
         return FilePane(
             settings=self.settings,
@@ -243,17 +396,20 @@ class NFileWindow(Gtk.ApplicationWindow):
 
         slot = _TabSlot(split, left, right)
 
-        tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        tab_icon = Gtk.Image.new_from_icon_name(self._tab_icon_name(left), Gtk.IconSize.MENU)
         lbl = Gtk.Label(label=left.short_title, xalign=0)
         lbl.set_width_chars(8)
         lbl.set_max_width_chars(22)
         lbl.set_ellipsize(3)
+        slot.tab_icon = tab_icon
         slot.tab_label = lbl
         close_btn = Gtk.Button()
         close_btn.get_style_context().add_class("nfile-tab-close")
         close_btn.set_tooltip_text("Close Tab (Ctrl+W)")
         close_btn.add(Gtk.Image.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU))
         close_btn.connect("clicked", lambda _b, s=slot: self.close_tab(s))
+        tab_box.pack_start(tab_icon, False, False, 0)
         tab_box.pack_start(lbl, True, True, 2)
         tab_box.pack_end(close_btn, False, False, 0)
         tab_box.show_all()
@@ -294,11 +450,22 @@ class NFileWindow(Gtk.ApplicationWindow):
                 self._sync_chrome(pane)
                 return
 
+    @staticmethod
+    def _tab_icon_name(pane: FilePane) -> str:
+        if pane.is_trash:
+            return "user-trash-symbolic"
+        p = pane.local_path
+        if p and os.path.normpath(p) == os.path.normpath(os.path.expanduser("~")):
+            return "user-home-symbolic"
+        return "folder-symbolic"
+
     def _on_pane_state_change(self, pane: FilePane) -> None:
         for slot in self._tabs:
             if pane is slot.left or pane is slot.right:
                 if slot.tab_label is not None and pane is slot.active:
                     slot.tab_label.set_text(pane.short_title)
+                if slot.tab_icon is not None and pane is slot.active:
+                    slot.tab_icon.set_from_icon_name(self._tab_icon_name(pane), Gtk.IconSize.MENU)
                 if slot is self.active_slot and pane is slot.active:
                     self._sync_chrome(pane)
                 return
@@ -314,7 +481,16 @@ class NFileWindow(Gtk.ApplicationWindow):
         self._btn_fwd.set_sensitive(pane.history_idx < len(pane.history) - 1)
         parent = Gio.File.new_for_uri(uri).get_parent()
         self._btn_up.set_sensitive(parent is not None)
+        self._search_entry.set_placeholder_text(f"Search {pane.short_title}…")
         sel = pane.get_selected()
+        has_sel = len(sel) > 0
+        is_trash = pane.is_trash
+        self._btn_new.set_sensitive(not is_trash)
+        self._btn_cut.set_sensitive(has_sel and not is_trash)
+        self._btn_copy.set_sensitive(has_sel)
+        self._btn_paste.set_sensitive(self.clipboard.has_files() and not is_trash)
+        self._btn_rename.set_sensitive(len(sel) == 1 and not is_trash)
+        self._btn_trash.set_sensitive(has_sel)
         total_bytes = sum(e.size for e in sel if not e.is_dir)
         self.statusbar.update_info(
             len(pane.filtered),
@@ -326,8 +502,8 @@ class NFileWindow(Gtk.ApplicationWindow):
         if self._btn_preview.get_active():
             self.preview_pane.show_entry(sel[0] if len(sel) == 1 else None)
 
-    def _on_split_toggled(self, btn: Gtk.ToggleButton) -> None:
-        self._dual_pane = btn.get_active()
+    def _toggle_split(self) -> None:
+        self._dual_pane = not self._dual_pane
         self.settings.set("dual_pane", self._dual_pane)
         for slot in self._tabs:
             if self._dual_pane and slot.right is None:
@@ -414,21 +590,21 @@ class NFileWindow(Gtk.ApplicationWindow):
             if slot.right is not None:
                 slot.right.apply_filter_sort()
 
-    def _on_hidden_toggled(self, btn: Gtk.ToggleButton) -> None:
-        self.settings.set("show_hidden", btn.get_active())
+    def _toggle_hidden(self) -> None:
+        self._show_hidden = not self._show_hidden
+        self.settings.set("show_hidden", self._show_hidden)
         for slot in self._tabs:
             slot.left.apply_filter_sort()
             if slot.right is not None:
                 slot.right.apply_filter_sort()
 
-    def _on_search_toggled(self, btn: Gtk.ToggleButton) -> None:
-        active = btn.get_active()
-        self._search_revealer.set_reveal_child(active)
-        if active:
-            self._search_entry.grab_focus()
-        else:
-            self._search_entry.set_text("")
-            self.active_pane.set_search_query("")
+    def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
+        self.active_pane.set_search_query(entry.get_text())
+
+    def _on_search_stop(self, entry: Gtk.SearchEntry) -> None:
+        entry.set_text("")
+        self.active_pane.set_search_query("")
+        self.active_pane.active_view().grab_focus()
 
     def _activate_entry(self, pane: FilePane, entry: FileEntry) -> None:
         if entry.is_dir:
@@ -678,7 +854,7 @@ class NFileWindow(Gtk.ApplicationWindow):
 
     def _open_in_other_pane(self, entry: FileEntry) -> None:
         if not self._dual_pane:
-            self._btn_split.set_active(True)
+            self._toggle_split()
         other = self._opposite_pane()
         if other is not None:
             other.navigate(entry.uri)
@@ -776,7 +952,7 @@ class NFileWindow(Gtk.ApplicationWindow):
             on_restore=self.restore_selected,
             on_empty_trash=self.empty_trash,
             on_undo=self.perform_undo,
-            on_toggle_hidden=lambda: self._btn_hidden.set_active(not self._btn_hidden.get_active()),
+            on_toggle_hidden=self._toggle_hidden,
             on_select_all=pane.select_all,
             on_set_view=self.set_view_mode,
             on_set_sort=self.set_sort,
@@ -817,7 +993,7 @@ class NFileWindow(Gtk.ApplicationWindow):
             self._open_deep_search()
             return True
         if ctrl and key == Gdk.KEY_f:
-            self._btn_search.set_active(True)
+            self._search_entry.grab_focus()
             return True
         if alt and key == Gdk.KEY_Return:
             sel = self.active_pane.get_selected()
@@ -825,7 +1001,7 @@ class NFileWindow(Gtk.ApplicationWindow):
                 self._open_properties(sel[0])
             return True
         if ctrl and key == Gdk.KEY_h:
-            self._btn_hidden.set_active(not self._btn_hidden.get_active())
+            self._toggle_hidden()
             return True
         if ctrl and shift and key in (Gdk.KEY_N, Gdk.KEY_n):
             self.create_new_folder()
@@ -851,7 +1027,7 @@ class NFileWindow(Gtk.ApplicationWindow):
                 self.rename_entry(sel[0])
             return True
         if key == Gdk.KEY_F3:
-            self._btn_split.set_active(not self._btn_split.get_active())
+            self._toggle_split()
             return True
         if key == Gdk.KEY_F4:
             p = self.active_pane.local_path
