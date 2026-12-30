@@ -16,6 +16,11 @@
     <binary>nfile</binary>
   </provides>
   <releases>
+    <release version="0.6.0" date="2026-12-30">
+      <description>
+        <p>Phase 6 Desktop Mode (`nfile --desktop`): renders wallpaper (aspect-fill cover), ~/Desktop icons, and mounted drives with live monitoring, Trash support, Change Wallpaper picker, and desktop context menu.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-30">
       <description>
         <p>Phase 5 polish: Preferences dialog (Ctrl+,), Connect to Server (smb://, sftp://, ftp://, dav:// via GVFS), and org.freedesktop.FileManager1 D-Bus service for browser/editor Show in Folder integration.</p>

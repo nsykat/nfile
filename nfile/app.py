@@ -70,5 +70,15 @@ class NFileApplication(Gtk.Application):
 
 def main(argv: List[str] | None = None) -> int:
     args = list(sys.argv if argv is None else argv)
+    if "--desktop" in args:
+        app = NFileApplication()
+        app.do_startup()
+        from nfile.desktop.desktop_window import DesktopWindow
+
+        win = DesktopWindow(on_open_folder=lambda uri: app._open_window(uri))
+        win.connect("destroy", Gtk.main_quit)
+        win.show_all()
+        Gtk.main()
+        return 0
     app = NFileApplication()
     return int(app.run(args))

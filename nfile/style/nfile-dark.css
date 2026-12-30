@@ -390,3 +390,15 @@ textview.nfile-preview-text text {
     font-family: monospace;
     font-size: 8.4pt;
 }
+
+/* Desktop Mode (`nfile --desktop`) */
+iconview.nfile-desktop-iv {
+    background-color: transparent;
+    color: #f8fafc;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+iconview.nfile-desktop-iv:selected {
+    background-color: rgba(14, 165, 233, 0.36);
+    border-radius: 8px;
+}
