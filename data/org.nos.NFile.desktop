@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=nfile
+GenericName=File Manager
+Comment=Lightweight dark-glass file manager by NOS
+Exec=nfile %U
+Icon=org.nos.NFile
+Terminal=false
+StartupNotify=true
+StartupWMClass=org.nos.NFile
+Categories=System;Core;GTK;FileManager;
+MimeType=inode/directory;
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=nfile --new-window

@@ -1,0 +1,71 @@
+"""Single-instance Gtk.Application for nfile."""
+from __future__ import annotations
+
+import os
+import sys
+from typing import List
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gio, Gtk
+
+from nfile import __app_id__
+from nfile.settings import Settings
+from nfile.window import NFileWindow
+
+
+class NFileApplication(Gtk.Application):
+    def __init__(self) -> None:
+        super().__init__(
+            application_id=__app_id__,
+            flags=Gio.ApplicationFlags.HANDLES_OPEN,
+        )
+        self.settings = Settings()
+        self._css_loaded = False
+
+    def do_startup(self) -> None:
+        Gtk.Application.do_startup(self)
+        self._load_theme()
+
+    def _load_theme(self) -> None:
+        if self._css_loaded:
+            return
+        self._css_loaded = True
+        if self.settings.get("theme", "nos-dark") != "nos-dark":
+            return
+        css_path = os.path.join(os.path.dirname(__file__), "style", "nfile-dark.css")
+        if not os.path.isfile(css_path):
+            return
+        provider = Gtk.CssProvider()
+        try:
+            provider.load_from_path(css_path)
+            screen = Gdk.Screen.get_default()
+            if screen is not None:
+                Gtk.StyleContext.add_provider_for_screen(
+                    screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                )
+        except Exception:
+            pass
+
+    def _open_window(self, start_uri: str | None = None) -> NFileWindow:
+        win = NFileWindow(self, self.settings, start_uri=start_uri)
+        win.show_all()
+        win.present()
+        return win
+
+    def do_activate(self) -> None:
+        self._open_window(None)
+
+    def do_open(self, files: List[Gio.File], _n_files: int, _hint: str) -> None:
+        if not files:
+            self._open_window(None)
+            return
+        for gfile in files:
+            self._open_window(gfile.get_uri())
+
+
+def main(argv: List[str] | None = None) -> int:
+    args = list(sys.argv if argv is None else argv)
+    app = NFileApplication()
+    return int(app.run(args))

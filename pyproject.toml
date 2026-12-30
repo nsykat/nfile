@@ -1,0 +1,14 @@
+[project]
+name = "nfile"
+version = "0.1.0"
+description = "Lightweight dark frosted-glass GTK 3 file manager for NOS and Linux desktops"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.9"
+authors = [{ name = "SOFTOPARKBD" }]
+
+[project.urls]
+Homepage = "https://github.com/nsykat/nfile"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

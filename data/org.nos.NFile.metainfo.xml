@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.nos.NFile</id>
+  <name>nfile</name>
+  <summary>Lightweight dark frosted-glass file manager</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description>
+    <p>nfile is a fast, lightweight GTK 3 file manager built for NOS and compatible with any Debian, Ubuntu, or Linux Mint desktop.</p>
+    <p>Features asynchronous folder loading, live file monitoring, grid/list/compact views, bottom-right view switcher and zoom slider, bookmarks, live devices, and smart NOS integrations.</p>
+  </description>
+  <launchable type="desktop-id">org.nos.NFile.desktop</launchable>
+  <url type="homepage">https://github.com/nsykat/nfile</url>
+  <developer_name>SOFTOPARKBD</developer_name>
+  <provides>
+    <binary>nfile</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-30">
+      <description>
+        <p>Initial browsing MVP: dark frosted-glass UI, async Grid/List/Compact views, live file monitor, breadcrumb path bar, sidebar with favorites/bookmarks/devices, thumbnails, Open With, and bottom-right view switcher + zoom slider.</p>
+      </description>
+    </release>
+  </releases>
+</component>

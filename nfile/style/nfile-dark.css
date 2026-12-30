@@ -1,0 +1,286 @@
+/* nfile — Dark Frosted-Glass NOS Theme */
+
+window, .nfile-root {
+    background-color: #0b1020;
+    color: #e6eef8;
+    font-family: "Inter", "Noto Sans", "Noto Sans Bengali", sans-serif;
+    font-size: 9.8pt;
+}
+
+headerbar.nfile-header,
+.nfile-header {
+    background-image: linear-gradient(180deg, rgba(19, 28, 52, 0.96) 0%, rgba(12, 18, 36, 0.96) 100%);
+    border-bottom: 1px solid rgba(125, 211, 252, 0.16);
+    box-shadow: none;
+    padding: 5px 10px;
+    min-height: 44px;
+}
+
+/* Tool & Nav Buttons */
+button.nfile-tool {
+    background-image: none;
+    background-color: rgba(30, 41, 68, 0.65);
+    color: #dbeafe;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 9px;
+    padding: 4px 8px;
+    min-height: 28px;
+    min-width: 28px;
+    box-shadow: none;
+}
+
+button.nfile-tool:hover {
+    background-color: rgba(56, 189, 248, 0.22);
+    border-color: rgba(56, 189, 248, 0.50);
+    color: #ffffff;
+}
+
+button.nfile-tool:active,
+button.nfile-tool:checked {
+    background-image: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+    border-color: rgba(125, 211, 252, 0.72);
+    color: #ffffff;
+}
+
+button.nfile-tool:disabled {
+    opacity: 0.36;
+}
+
+/* Breadcrumb Path Bar */
+.nfile-pathbar {
+    background-color: rgba(9, 14, 29, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 10px;
+    padding: 2px 6px;
+}
+
+button.nfile-crumb {
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    border-radius: 7px;
+    color: #cbd5e1;
+    padding: 3px 7px;
+    font-weight: 500;
+    box-shadow: none;
+}
+
+button.nfile-crumb:hover {
+    background-color: rgba(56, 189, 248, 0.18);
+    color: #f8fafc;
+}
+
+button.nfile-crumb-active {
+    color: #f8fafc;
+    font-weight: 600;
+}
+
+.nfile-crumb-sep {
+    color: #64748b;
+    padding: 0 1px;
+}
+
+entry.nfile-entry,
+entry.nfile-search {
+    background-image: none;
+    background-color: rgba(9, 14, 29, 0.94);
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    border-radius: 10px;
+    color: #f8fafc;
+    caret-color: #38bdf8;
+    padding: 4px 10px;
+    box-shadow: none;
+}
+
+entry.nfile-entry:focus,
+entry.nfile-search:focus {
+    border-color: #38bdf8;
+}
+
+/* Sidebar */
+.nfile-sidebar {
+    background-color: rgba(11, 17, 34, 0.94);
+    border-right: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.nfile-sidebar list {
+    background-color: transparent;
+}
+
+.nfile-sidebar-hdr {
+    color: #64748b;
+    font-size: 7.8pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 10px 12px 3px 12px;
+}
+
+.nfile-sidebar row {
+    border-radius: 8px;
+    margin: 1px 6px;
+    padding: 5px 8px;
+    color: #cbd5e1;
+}
+
+.nfile-sidebar row:hover {
+    background-color: rgba(56, 189, 248, 0.12);
+    color: #f8fafc;
+}
+
+.nfile-sidebar row:selected {
+    background-color: rgba(14, 165, 233, 0.24);
+    color: #f8fafc;
+    border: 1px solid rgba(56, 189, 248, 0.36);
+}
+
+button.nfile-eject {
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 2px 5px;
+    color: #94a3b8;
+    box-shadow: none;
+}
+
+button.nfile-eject:hover {
+    background-color: rgba(248, 113, 113, 0.22);
+    color: #fecaca;
+}
+
+/* Main Content Area */
+.nfile-content {
+    background-color: #0d1426;
+}
+
+.nfile-view,
+iconview.nfile-view,
+treeview.nfile-view {
+    background-color: #0d1426;
+    color: #e6eef8;
+}
+
+iconview.nfile-view:selected,
+treeview.nfile-view:selected {
+    background-color: rgba(14, 165, 233, 0.30);
+    color: #ffffff;
+    border-radius: 8px;
+}
+
+treeview.nfile-view header button {
+    background-image: none;
+    background-color: #111930;
+    color: #94a3b8;
+    border: none;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    border-right: 1px solid rgba(148, 163, 184, 0.08);
+    padding: 6px 10px;
+    font-weight: 600;
+    font-size: 8.6pt;
+    box-shadow: none;
+}
+
+treeview.nfile-view header button:hover {
+    background-color: #182341;
+    color: #e2e8f0;
+}
+
+/* Bottom Status Bar (with bottom-right View Switcher + Zoom) */
+.nfile-statusbar {
+    background-color: rgba(12, 18, 36, 0.96);
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    padding: 4px 10px;
+    min-height: 34px;
+}
+
+.nfile-status-text {
+    color: #94a3b8;
+    font-size: 8.6pt;
+}
+
+.nfile-view-group {
+    background-color: rgba(9, 14, 29, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 9px;
+    padding: 1px;
+}
+
+button.nfile-view-btn {
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    border-radius: 7px;
+    color: #94a3b8;
+    padding: 3px 8px;
+    min-height: 22px;
+    box-shadow: none;
+}
+
+button.nfile-view-btn:hover {
+    background-color: rgba(56, 189, 248, 0.16);
+    color: #f8fafc;
+}
+
+button.nfile-view-btn:checked {
+    background-image: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+    color: #ffffff;
+}
+
+scale.nfile-zoom trough {
+    min-height: 6px;
+    border-radius: 3px;
+    background-color: rgba(148, 163, 184, 0.22);
+}
+
+scale.nfile-zoom highlight {
+    min-height: 6px;
+    border-radius: 3px;
+    background-color: #38bdf8;
+}
+
+scale.nfile-zoom slider {
+    min-width: 14px;
+    min-height: 14px;
+    border-radius: 7px;
+    background-color: #f0f9ff;
+    border: 1.5px solid #0ea5e9;
+    box-shadow: none;
+}
+
+/* Paned handle */
+paned separator {
+    background-color: rgba(148, 163, 184, 0.12);
+    min-width: 1px;
+    min-height: 1px;
+}
+
+/* Context menus */
+menu {
+    background-color: rgba(17, 25, 45, 0.97);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 10px;
+    padding: 5px;
+    color: #e6eef8;
+}
+
+menuitem {
+    border-radius: 6px;
+    padding: 5px 12px;
+}
+
+menuitem:hover {
+    background-color: rgba(14, 165, 233, 0.30);
+    color: #ffffff;
+}
+
+/* Empty/Error state */
+.nfile-empty-title {
+    color: #cbd5e1;
+    font-size: 13pt;
+    font-weight: 600;
+}
+
+.nfile-empty-sub {
+    color: #64748b;
+    font-size: 9.2pt;
+}
