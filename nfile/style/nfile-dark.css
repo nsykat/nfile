@@ -12,8 +12,8 @@ headerbar.nfile-header,
     background-image: linear-gradient(180deg, rgba(19, 28, 52, 0.96) 0%, rgba(12, 18, 36, 0.96) 100%);
     border-bottom: 1px solid rgba(125, 211, 252, 0.16);
     box-shadow: none;
-    padding: 5px 10px;
-    min-height: 44px;
+    padding: 2px 8px;
+    min-height: 34px;
 }
 
 /* Tool & Nav Buttons */
@@ -22,10 +22,10 @@ button.nfile-tool {
     background-color: rgba(30, 41, 68, 0.65);
     color: #dbeafe;
     border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 9px;
-    padding: 4px 8px;
-    min-height: 28px;
-    min-width: 28px;
+    border-radius: 7px;
+    padding: 2px 6px;
+    min-height: 24px;
+    min-width: 24px;
     box-shadow: none;
 }
 
@@ -50,17 +50,19 @@ button.nfile-tool:disabled {
 .nfile-pathbar {
     background-color: rgba(9, 14, 29, 0.88);
     border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 10px;
-    padding: 2px 6px;
+    border-radius: 8px;
+    padding: 1px 4px;
+    min-height: 26px;
 }
 
 button.nfile-crumb {
     background-image: none;
     background-color: transparent;
     border: none;
-    border-radius: 7px;
+    border-radius: 6px;
     color: #cbd5e1;
-    padding: 3px 7px;
+    padding: 1px 6px;
+    min-height: 20px;
     font-weight: 500;
     box-shadow: none;
 }
@@ -84,12 +86,18 @@ entry.nfile-entry,
 entry.nfile-search {
     background-image: none;
     background-color: rgba(9, 14, 29, 0.94);
-    border: 1px solid rgba(56, 189, 248, 0.42);
-    border-radius: 10px;
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    border-radius: 8px;
     color: #f8fafc;
     caret-color: #38bdf8;
-    padding: 4px 10px;
+    padding: 2px 8px;
+    min-height: 24px;
+    font-size: 9pt;
     box-shadow: none;
+}
+
+entry.nfile-search placeholder {
+    color: #64748b;
 }
 
 entry.nfile-entry:focus,
@@ -308,8 +316,8 @@ progressbar.nfile-prog progress {
 .nfile-cmdbar {
     background-color: rgba(13, 20, 38, 0.94);
     border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-    padding: 4px 10px;
-    min-height: 36px;
+    padding: 2px 8px;
+    min-height: 30px;
 }
 
 button.nfile-cmd-btn {
@@ -317,11 +325,11 @@ button.nfile-cmd-btn {
     background-color: transparent;
     color: #dbeafe;
     border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 4px 8px;
-    min-height: 26px;
-    min-width: 26px;
-    font-size: 9.2pt;
+    border-radius: 7px;
+    padding: 2px 7px;
+    min-height: 22px;
+    min-width: 24px;
+    font-size: 9pt;
     box-shadow: none;
 }
 
