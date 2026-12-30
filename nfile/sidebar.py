@@ -37,6 +37,7 @@ class Sidebar(Gtk.ScrolledWindow):
         on_navigate: Callable[[str], None],
         on_connect_server: Callable[[], None] | None = None,
         on_open_new_tab: Callable[[str], None] | None = None,
+        on_open_new_window: Callable[[str], None] | None = None,
         on_open_other_pane: Callable[[str], None] | None = None,
         on_empty_trash: Callable[[], None] | None = None,
         on_open_terminal: Callable[[str], None] | None = None,
@@ -45,6 +46,7 @@ class Sidebar(Gtk.ScrolledWindow):
         self._on_navigate = on_navigate
         self._on_connect_server = on_connect_server
         self._on_open_new_tab = on_open_new_tab
+        self._on_open_new_window = on_open_new_window
         self._on_open_other_pane = on_open_other_pane
         self._on_empty_trash = on_empty_trash
         self._on_open_terminal = on_open_terminal
@@ -219,6 +221,8 @@ class Sidebar(Gtk.ScrolledWindow):
             _add("Open", lambda: self._on_navigate(uri))
             if self._on_open_new_tab is not None:
                 _add("Open in New Tab", lambda: self._on_open_new_tab(uri))
+            if self._on_open_new_window is not None:
+                _add("Open in New Window", lambda: self._on_open_new_window(uri))
             if self._on_open_other_pane is not None:
                 _add("Open in Other Pane", lambda: self._on_open_other_pane(uri))
 

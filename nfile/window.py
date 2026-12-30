@@ -34,15 +34,22 @@ from nfile.utils import human_uri_display, unique_dest_name
 
 
 class _TabSlot:
-    """One tab containing either a single FilePane or a F3 Dual-Pane split."""
+    """One tab containing 1, 2 (horizontal/vertical), or 4 (quad grid) FilePanes."""
 
-    def __init__(self, split_paned: Gtk.Paned, left: FilePane, right: Optional[FilePane] = None) -> None:
-        self.container = split_paned
-        self.left = left
-        self.right = right
-        self.active: FilePane = left
+    def __init__(self, container: Gtk.Box, panes: List[FilePane]) -> None:
+        self.container = container
+        self.panes: List[FilePane] = panes
+        self.active: FilePane = panes[0]
         self.tab_label: Optional[Gtk.Label] = None
         self.tab_icon: Optional[Gtk.Image] = None
+
+    @property
+    def left(self) -> FilePane:
+        return self.panes[0]
+
+    @property
+    def right(self) -> Optional[FilePane]:
+        return self.panes[1] if len(self.panes) > 1 else None
 
 
 class NFileWindow(Gtk.ApplicationWindow):
@@ -54,7 +61,12 @@ class NFileWindow(Gtk.ApplicationWindow):
         self.undo = UndoStack(max_items=40)
         self.ops = OpsQueue(self, self._on_op_progress, self._on_op_done)
         self._tabs: List[_TabSlot] = []
-        self._dual_pane = bool(settings.get("dual_pane", False))
+        saved_layout = str(settings.get("pane_layout", ""))
+        if saved_layout in ("single", "dual_h", "dual_v", "quad"):
+            self._pane_layout = saved_layout
+        else:
+            self._pane_layout = "dual_h" if bool(settings.get("dual_pane", False)) else "single"
+        self._dual_pane = self._pane_layout != "single"
         self.view_mode = str(settings.get("view_mode", "grid"))
 
         w = max(920, int(settings.get("window_width", 1120)))
@@ -125,6 +137,7 @@ class NFileWindow(Gtk.ApplicationWindow):
             lambda uri: self.active_pane.navigate(uri),
             on_connect_server=self.open_connect_server,
             on_open_new_tab=self.add_tab,
+            on_open_new_window=self.open_new_window,
             on_open_other_pane=self._open_uri_in_other_pane,
             on_empty_trash=self.empty_trash,
             on_open_terminal=open_terminal_in,
@@ -197,9 +210,18 @@ class NFileWindow(Gtk.ApplicationWindow):
 
     def _opposite_pane(self) -> Optional[FilePane]:
         slot = self.active_slot
-        if slot.right is None:
+        if len(slot.panes) < 2:
             return None
-        return slot.right if slot.active is slot.left else slot.left
+        try:
+            idx = slot.panes.index(slot.active)
+        except ValueError:
+            idx = 0
+        return slot.panes[(idx + 1) % len(slot.panes)]
+
+    def open_new_window(self, uri: Optional[str] = None) -> None:
+        app = self.get_application()
+        if app is not None and hasattr(app, "_open_window"):
+            app._open_window(uri or self.active_pane.current_uri)
 
     def _make_tool_btn(self, icon_name: str, tooltip: str, cb) -> Gtk.Button:
         btn = Gtk.Button()
@@ -320,6 +342,7 @@ class NFileWindow(Gtk.ApplicationWindow):
                     _add(os.path.splitext(tf)[0], lambda p=full: self.create_new_file(p), not is_trash)
         menu.append(Gtk.SeparatorMenuItem())
         _add("New Tab\t(Ctrl+T)", lambda: self.add_tab(self.active_pane.current_uri), True)
+        _add("New Window\t(Ctrl+N)", lambda: self.open_new_window(), True)
         return menu
 
     def _build_sort_menu(self) -> Gtk.Menu:
@@ -345,9 +368,8 @@ class NFileWindow(Gtk.ApplicationWindow):
     def _set_sort_order(self, asc: bool) -> None:
         self.settings.set("sort_asc", asc)
         for slot in self._tabs:
-            slot.left.apply_filter_sort()
-            if slot.right is not None:
-                slot.right.apply_filter_sort()
+            for p in slot.panes:
+                p.apply_filter_sort()
 
     def _build_view_menu(self) -> Gtk.Menu:
         menu = Gtk.Menu()
@@ -356,6 +378,17 @@ class NFileWindow(Gtk.ApplicationWindow):
             mi.set_active(self.view_mode == key)
             mi.connect("activate", lambda _w, k=key: self.set_view_mode(k))
             menu.append(mi)
+        menu.append(Gtk.SeparatorMenuItem())
+        for lkey, llabel in (
+            ("single", "1 Pane (Single)"),
+            ("dual_h", "2 Panes Side-by-Side\t(F3)"),
+            ("dual_v", "2 Panes Top / Bottom"),
+            ("quad", "4 Panes Quad Grid\t(Ctrl+Shift+4)"),
+        ):
+            mi_l = Gtk.CheckMenuItem(label=llabel)
+            mi_l.set_active(self._pane_layout == lkey)
+            mi_l.connect("activate", lambda _w, k=lkey: self.set_pane_layout(k))
+            menu.append(mi_l)
         menu.append(Gtk.SeparatorMenuItem())
         mi_hid = Gtk.CheckMenuItem(label="Show hidden files\t(Ctrl+H)")
         mi_hid.set_active(self._show_hidden)
@@ -367,17 +400,25 @@ class NFileWindow(Gtk.ApplicationWindow):
         menu = Gtk.Menu()
         sel = self.active_pane.get_selected()
 
-        mi_split = Gtk.CheckMenuItem(label="Dual-pane split view\t(F3)")
-        mi_split.set_active(self._dual_pane)
-        mi_split.connect("activate", lambda *_: self._toggle_split())
-        menu.append(mi_split)
-
         def _add(label: str, cb, enabled: bool = True) -> None:
             mi = Gtk.MenuItem(label=label)
             mi.set_sensitive(enabled)
             mi.connect("activate", lambda *_: cb())
             menu.append(mi)
 
+        for lkey, llabel in (
+            ("single", "Layout: 1 Pane"),
+            ("dual_h", "Layout: 2 Side-by-Side\t(F3)"),
+            ("dual_v", "Layout: 2 Top / Bottom"),
+            ("quad", "Layout: 4 Quad Grid\t(Ctrl+Shift+4)"),
+        ):
+            mi_l = Gtk.CheckMenuItem(label=llabel)
+            mi_l.set_active(self._pane_layout == lkey)
+            mi_l.connect("activate", lambda _w, k=lkey: self.set_pane_layout(k))
+            menu.append(mi_l)
+
+        menu.append(Gtk.SeparatorMenuItem())
+        _add("New Window\t(Ctrl+N)", lambda: self.open_new_window(), True)
         _add("Deep search…\t(Ctrl+Shift+F)", self._open_deep_search, bool(self.active_pane.local_path))
         _add("Open in Terminal\t(F4)", lambda: open_terminal_in(self.active_pane.local_path) if self.active_pane.local_path else None, bool(self.active_pane.local_path))
         menu.append(Gtk.SeparatorMenuItem())
@@ -401,25 +442,78 @@ class NFileWindow(Gtk.ApplicationWindow):
             on_sort_request=self.set_sort,
         )
 
+    def _layout_needed_count(self, layout: str) -> int:
+        if layout == "quad":
+            return 4
+        if layout in ("dual_h", "dual_v"):
+            return 2
+        return 1
+
+    def _detach_pane_parents(self, panes: List[FilePane]) -> None:
+        for p in panes:
+            parent = p.get_parent()
+            if parent is not None:
+                parent.remove(p)
+
+    def _pack_slot_layout(self, slot: _TabSlot, layout: str) -> None:
+        base_uri = slot.panes[0].current_uri if slot.panes else os.path.expanduser("~")
+        needed = self._layout_needed_count(layout)
+
+        # Detach existing panes safely before rebuilding paned tree
+        self._detach_pane_parents(slot.panes)
+        for ch in slot.container.get_children():
+            slot.container.remove(ch)
+
+        while len(slot.panes) < needed:
+            slot.panes.append(self._make_pane(base_uri))
+        while len(slot.panes) > needed:
+            extra = slot.panes.pop()
+            extra.cleanup()
+
+        if slot.active not in slot.panes:
+            slot.active = slot.panes[0]
+
+        multi = needed > 1
+        for p in slot.panes:
+            p.set_split_header_visible(multi)
+            p.set_pane_active(multi and p is slot.active)
+
+        if layout == "single":
+            slot.container.pack_start(slot.panes[0], True, True, 0)
+        elif layout == "dual_h":
+            sp = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+            sp.pack1(slot.panes[0], True, False)
+            sp.pack2(slot.panes[1], True, False)
+            slot.container.pack_start(sp, True, True, 0)
+        elif layout == "dual_v":
+            sp = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+            sp.pack1(slot.panes[0], True, False)
+            sp.pack2(slot.panes[1], True, False)
+            slot.container.pack_start(sp, True, True, 0)
+        elif layout == "quad":
+            top = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+            top.pack1(slot.panes[0], True, False)
+            top.pack2(slot.panes[1], True, False)
+            bot = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+            bot.pack1(slot.panes[2], True, False)
+            bot.pack2(slot.panes[3], True, False)
+            outer = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+            outer.pack1(top, True, False)
+            outer.pack2(bot, True, False)
+            slot.container.pack_start(outer, True, True, 0)
+
+        slot.container.show_all()
+
     def add_tab(self, start_uri: Optional[str] = None) -> None:
         uri = start_uri or os.path.expanduser("~")
-        split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        left = self._make_pane(uri)
-        split.pack1(left, True, False)
-        right: Optional[FilePane] = None
-        if self._dual_pane:
-            right = self._make_pane(uri)
-            split.pack2(right, True, False)
-            left.set_split_header_visible(True)
-            right.set_split_header_visible(True)
-            left.set_pane_active(True)
-            right.set_pane_active(False)
-
-        slot = _TabSlot(split, left, right)
+        container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        first = self._make_pane(uri)
+        slot = _TabSlot(container, [first])
+        self._pack_slot_layout(slot, self._pane_layout)
 
         tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        tab_icon = Gtk.Image.new_from_icon_name(self._tab_icon_name(left), Gtk.IconSize.MENU)
-        lbl = Gtk.Label(label=left.short_title, xalign=0)
+        tab_icon = Gtk.Image.new_from_icon_name(self._tab_icon_name(first), Gtk.IconSize.MENU)
+        lbl = Gtk.Label(label=first.short_title, xalign=0)
         lbl.set_width_chars(8)
         lbl.set_max_width_chars(22)
         lbl.set_ellipsize(3)
@@ -435,10 +529,10 @@ class NFileWindow(Gtk.ApplicationWindow):
         tab_box.pack_end(close_btn, False, False, 0)
         tab_box.show_all()
 
-        split.show_all()
+        container.show_all()
         self._tabs.append(slot)
-        page_num = self.notebook.append_page(split, tab_box)
-        self.notebook.set_tab_reorderable(split, True)
+        page_num = self.notebook.append_page(container, tab_box)
+        self.notebook.set_tab_reorderable(container, True)
         self.notebook.set_show_tabs(len(self._tabs) > 1)
         self.notebook.set_current_page(page_num)
         self._sync_chrome(slot.active)
@@ -448,9 +542,8 @@ class NFileWindow(Gtk.ApplicationWindow):
             return
         target = slot or self.active_slot
         idx = self._tabs.index(target)
-        target.left.cleanup()
-        if target.right is not None:
-            target.right.cleanup()
+        for p in target.panes:
+            p.cleanup()
         self._tabs.pop(idx)
         self.notebook.remove_page(idx)
         self.notebook.set_show_tabs(len(self._tabs) > 1)
@@ -463,11 +556,11 @@ class NFileWindow(Gtk.ApplicationWindow):
 
     def _on_pane_focused(self, pane: FilePane) -> None:
         for slot in self._tabs:
-            if pane is slot.left or pane is slot.right:
+            if pane in slot.panes:
                 slot.active = pane
-                if slot.right is not None:
-                    slot.left.set_pane_active(pane is slot.left)
-                    slot.right.set_pane_active(pane is slot.right)
+                multi = len(slot.panes) > 1
+                for p in slot.panes:
+                    p.set_pane_active(multi and p is pane)
                 self._sync_chrome(pane)
                 return
 
@@ -482,7 +575,7 @@ class NFileWindow(Gtk.ApplicationWindow):
 
     def _on_pane_state_change(self, pane: FilePane) -> None:
         for slot in self._tabs:
-            if pane is slot.left or pane is slot.right:
+            if pane in slot.panes:
                 if slot.tab_label is not None and pane is slot.active:
                     slot.tab_label.set_text(pane.short_title)
                 if slot.tab_icon is not None and pane is slot.active:
@@ -523,26 +616,19 @@ class NFileWindow(Gtk.ApplicationWindow):
         if self._btn_preview.get_active():
             self.preview_pane.show_entry(sel[0] if len(sel) == 1 else None)
 
-    def _toggle_split(self) -> None:
-        self._dual_pane = not self._dual_pane
-        self.settings.set("dual_pane", self._dual_pane)
+    def set_pane_layout(self, layout: str) -> None:
+        if layout not in ("single", "dual_h", "dual_v", "quad"):
+            return
+        self._pane_layout = layout
+        self._dual_pane = layout != "single"
+        self.settings.set("pane_layout", layout, autosave=False)
+        self.settings.set("dual_pane", self._dual_pane, autosave=True)
         for slot in self._tabs:
-            if self._dual_pane and slot.right is None:
-                slot.right = self._make_pane(slot.left.current_uri)
-                slot.container.pack2(slot.right, True, False)
-                slot.left.set_split_header_visible(True)
-                slot.right.set_split_header_visible(True)
-                slot.left.set_pane_active(slot.active is slot.left)
-                slot.right.set_pane_active(slot.active is slot.right)
-                slot.container.show_all()
-            elif not self._dual_pane and slot.right is not None:
-                slot.right.cleanup()
-                slot.container.remove(slot.right)
-                slot.right = None
-                slot.active = slot.left
-                slot.left.set_split_header_visible(False)
-                slot.left.set_pane_active(False)
+            self._pack_slot_layout(slot, layout)
         self._sync_chrome(self.active_pane)
+
+    def _toggle_split(self) -> None:
+        self.set_pane_layout("single" if self._pane_layout != "single" else "dual_h")
 
     def _on_preview_toggled(self, btn: Gtk.ToggleButton) -> None:
         show = btn.get_active()
@@ -576,9 +662,8 @@ class NFileWindow(Gtk.ApplicationWindow):
 
     def reload_all(self) -> None:
         for slot in self._tabs:
-            slot.left.reload()
-            if slot.right is not None:
-                slot.right.reload()
+            for p in slot.panes:
+                p.reload()
 
     def set_view_mode(self, mode: str) -> None:
         if mode not in ("grid", "list", "compact"):
@@ -587,18 +672,16 @@ class NFileWindow(Gtk.ApplicationWindow):
         self.settings.set("view_mode", mode)
         self.statusbar.set_view_mode(mode)
         for slot in self._tabs:
-            slot.left.set_view_mode(mode)
-            if slot.right is not None:
-                slot.right.set_view_mode(mode)
+            for p in slot.panes:
+                p.set_view_mode(mode)
 
     def set_icon_size(self, size: int) -> None:
         size = max(32, min(128, size))
         self.settings.set("icon_size", size)
         self.statusbar.set_zoom(size)
         for slot in self._tabs:
-            slot.left.set_icon_size(size)
-            if slot.right is not None:
-                slot.right.set_icon_size(size)
+            for p in slot.panes:
+                p.set_icon_size(size)
 
     def set_sort(self, sort_by: str) -> None:
         if self.settings.get("sort_by") == sort_by:
@@ -607,17 +690,15 @@ class NFileWindow(Gtk.ApplicationWindow):
             self.settings.set("sort_by", sort_by)
             self.settings.set("sort_asc", True)
         for slot in self._tabs:
-            slot.left.apply_filter_sort()
-            if slot.right is not None:
-                slot.right.apply_filter_sort()
+            for p in slot.panes:
+                p.apply_filter_sort()
 
     def _toggle_hidden(self) -> None:
         self._show_hidden = not self._show_hidden
         self.settings.set("show_hidden", self._show_hidden)
         for slot in self._tabs:
-            slot.left.apply_filter_sort()
-            if slot.right is not None:
-                slot.right.apply_filter_sort()
+            for p in slot.panes:
+                p.apply_filter_sort()
 
     def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
         self.active_pane.set_search_query(entry.get_text())
@@ -930,9 +1011,7 @@ class NFileWindow(Gtk.ApplicationWindow):
             thumbs = bool(self.settings.get("show_thumbnails", True))
             vmode = str(self.settings.get("view_mode", "grid"))
             for slot in self._tabs:
-                for p in (slot.left, slot.right):
-                    if p is None:
-                        continue
+                for p in slot.panes:
                     p.grid_view.set_click_mode(mode)
                     p.list_view.set_click_mode(mode)
                     p.compact_view.set_click_mode(mode)
@@ -996,6 +1075,12 @@ class NFileWindow(Gtk.ApplicationWindow):
             return True
         if ctrl and key == Gdk.KEY_k:
             self.open_connect_server()
+            return True
+        if ctrl and key == Gdk.KEY_n:
+            self.open_new_window()
+            return True
+        if ctrl and shift and key in (Gdk.KEY_dollar, Gdk.KEY_4):
+            self.set_pane_layout("quad" if self._pane_layout != "quad" else "single")
             return True
         if ctrl and key == Gdk.KEY_t:
             self.add_tab(self.active_pane.current_uri)
@@ -1156,7 +1241,6 @@ class NFileWindow(Gtk.ApplicationWindow):
             self._save_window_geometry()
         self.ops.cancel()
         for slot in self._tabs:
-            slot.left.cleanup()
-            if slot.right is not None:
-                slot.right.cleanup()
+            for p in slot.panes:
+                p.cleanup()
         self.thumbs.shutdown()
