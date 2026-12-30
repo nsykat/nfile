@@ -1,62 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <defs>
-    <!-- Soft outer drop shadow matching macOS Sonoma dock icons -->
-    <filter id="dockShadow" x="-10%" y="-10%" width="120%" height="125%">
-      <feDropShadow dx="0" dy="2.5" stdDeviation="2.5" flood-color="#020617" flood-opacity="0.38"/>
-    </filter>
-    <!-- Soft shadow cast by front folder flap onto back sheet -->
-    <filter id="flapShadow" x="-12%" y="-15%" width="124%" height="135%">
-      <feDropShadow dx="0" dy="2.5" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.35"/>
-    </filter>
-    <!-- Full-bleed macOS squircle background: bright NOS cyan -> sapphire blue -> deep royal blue -->
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="48%" stop-color="#0284c7"/>
+      <stop offset="50%" stop-color="#0ea5e9"/>
       <stop offset="100%" stop-color="#1d4ed8"/>
     </linearGradient>
-    <!-- Subtle top-left glass specular sheen -->
-    <radialGradient id="topGlow" cx="25%" cy="10%" r="72%">
-      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.48"/>
-      <stop offset="48%" stop-color="#7dd3fc" stop-opacity="0.12"/>
-      <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
-    </radialGradient>
-    <!-- Crisp outer glass rim highlight -->
-    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#f0f9ff" stop-opacity="0.82"/>
-      <stop offset="50%" stop-color="#bae6fd" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#1e3a8a" stop-opacity="0.42"/>
+    <linearGradient id="topSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
-    <!-- Back folder body gradient -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f0f9ff" stop-opacity="0.80"/>
+      <stop offset="100%" stop-color="#1e3a8a" stop-opacity="0.45"/>
+    </linearGradient>
     <linearGradient id="folderBack" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#0c4a6e"/>
       <stop offset="100%" stop-color="#1e3a8a"/>
     </linearGradient>
-    <!-- Frosted paper document peeking out -->
     <linearGradient id="docSheet" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#ffffff"/>
       <stop offset="100%" stop-color="#dbeafe"/>
     </linearGradient>
-    <!-- Front frosted glass folder flap -->
-    <linearGradient id="folderFront" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#e0f2fe"/>
-      <stop offset="32%" stop-color="#bae6fd"/>
-      <stop offset="100%" stop-color="#60a5fa"/>
-    </linearGradient>
-    <!-- Specular sheen on top edge of front flap -->
-    <linearGradient id="flapSheen" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    <linearGradient id="folderFront" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f0f9ff"/>
+      <stop offset="35%" stop-color="#e0f2fe"/>
+      <stop offset="100%" stop-color="#bae6fd"/>
     </linearGradient>
   </defs>
 
-  <!-- Full-size macOS Squircle (matches Chrome/WPS/VLC/Software Center size on dock) -->
-  <g filter="url(#dockShadow)">
-    <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)"/>
-    <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#topGlow)"/>
-    <rect x="4.8" y="4.8" width="118.4" height="118.4" rx="27.2" fill="none" stroke="url(#rimGrad)" stroke-width="1.6"/>
-  </g>
+  <!-- Full-bleed macOS squircle (no feDropShadow filter — renders cleanly in librsvg/Plank) -->
+  <rect x="4" y="6" width="120" height="120" rx="28" fill="#020617" fill-opacity="0.28"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)"/>
+  <rect x="4" y="4" width="120" height="60" rx="28" fill="url(#topSheen)"/>
+  <rect x="4.8" y="4.8" width="118.4" height="118.4" rx="27.2" fill="none" stroke="url(#rimGrad)" stroke-width="1.6"/>
 
-  <!-- Back Folder Tab & Body (scaled generously inside squircle) -->
+  <!-- Subtle dark folder shadow -->
+  <path d="M21 41 C21 34.925 25.925 30 32 30 H48.5 C51.9 30 55.1 31.6 57.2 34.2 L60.5 38.1 C61.5 39.3 63.0 40 64.6 40 H96 C102.075 40 107 44.925 107 51 V93 C107 99.075 102.075 104 96 104 H32 C25.925 104 21 99.075 21 93 Z"
+        fill="#0c4a6e" fill-opacity="0.25"/>
+
+  <!-- Back Folder Tab & Body -->
   <path d="M21 38
            C21 31.925 25.925 27 32 27
            H48.5
@@ -70,25 +53,22 @@
            H32
            C25.925 101 21 96.075 21 90
            Z"
-        fill="url(#folderBack)" fill-opacity="0.58"/>
+        fill="url(#folderBack)" fill-opacity="0.62"/>
 
   <!-- Frosted Document Card peeking out -->
-  <rect x="29" y="42" width="70" height="24" rx="6" fill="url(#docSheet)" fill-opacity="0.96"/>
+  <rect x="29" y="42" width="70" height="24" rx="6" fill="url(#docSheet)"/>
   <rect x="37" y="47.5" width="26" height="2.8" rx="1.4" fill="#64748b" fill-opacity="0.45"/>
 
-  <!-- Front Folder Flap (macOS Sonoma layered depth) -->
-  <g filter="url(#flapShadow)">
-    <rect x="21" y="49" width="86" height="52" rx="11" fill="url(#folderFront)"/>
-    <path d="M32 49.8 H96 C101.5 49.8 106 54.3 106 59.8 V62 H22 V59.8 C22 54.3 26.5 49.8 32 49.8 Z"
-          fill="url(#flapSheen)"/>
-    <rect x="21.7" y="49.7" width="84.6" height="50.6" rx="10.3" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.3"/>
-  </g>
+  <!-- Front Folder Flap -->
+  <rect x="21" y="51" width="86" height="51" rx="11" fill="#0c4a6e" fill-opacity="0.20"/>
+  <rect x="21" y="49" width="86" height="52" rx="11" fill="url(#folderFront)"/>
+  <rect x="21.7" y="49.7" width="84.6" height="50.6" rx="10.3" fill="none" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.3"/>
 
-  <!-- Crisp NOS geometric 'N' mark on front flap -->
+  <!-- Crisp NOS geometric 'N' mark -->
   <path d="M51.5 87.5 V63.5 L76.5 87.5 V63.5"
-        fill="none" stroke="#0c4a6e" stroke-opacity="0.18" stroke-width="7.2"
+        fill="none" stroke="#0c4a6e" stroke-opacity="0.16" stroke-width="7.2"
         stroke-linecap="round" stroke-linejoin="round" transform="translate(0,1.4)"/>
   <path d="M51.5 87.5 V63.5 L76.5 87.5 V63.5"
-        fill="none" stroke="#0f4c81" stroke-width="6.4"
+        fill="none" stroke="#0284c7" stroke-width="6.4"
         stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
