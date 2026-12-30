@@ -60,12 +60,15 @@ class NFileWindow(Gtk.ApplicationWindow):
         w = max(920, int(settings.get("window_width", 1120)))
         h = max(600, int(settings.get("window_height", 700)))
         self._is_maximized = bool(settings.get("window_maximized", False))
+        self._mapped_once = False
+        self._pending_maximize = self._is_maximized
         self.set_default_size(w, h)
         self.set_size_request(720, 460)
         self.resize(w, h)
         self.set_position(Gtk.WindowPosition.CENTER)
         if self._is_maximized:
             self.maximize()
+        self.connect("map-event", self._on_map_event)
         self.connect("window-state-event", self._on_window_state)
         self.set_icon_name("org.nos.NFile")
         self.get_style_context().add_class("nfile-root")
@@ -1103,8 +1106,23 @@ class NFileWindow(Gtk.ApplicationWindow):
             return True
         return False
 
+    def _on_map_event(self, *_args) -> bool:
+        if not self._mapped_once:
+            self._mapped_once = True
+            if self._pending_maximize:
+                self._pending_maximize = False
+                GLib.idle_add(self.maximize)
+        return False
+
     def _on_window_state(self, _win, event: Gdk.EventWindowState) -> bool:
-        self._is_maximized = bool(event.new_window_state & Gdk.WindowState.MAXIMIZED)
+        is_max = bool(event.new_window_state & Gdk.WindowState.MAXIMIZED)
+        if self._pending_maximize and not is_max:
+            return False
+        if self._mapped_once and is_max != self._is_maximized:
+            self._is_maximized = is_max
+            self.settings.set("window_maximized", is_max, autosave=True)
+        else:
+            self._is_maximized = is_max
         return False
 
     def _on_destroy(self, *_args) -> None:
