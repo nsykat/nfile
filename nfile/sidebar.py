@@ -8,7 +8,7 @@ from urllib.parse import unquote
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 
 def _load_gtk_bookmarks() -> List[tuple[str, str]]:
@@ -36,10 +36,18 @@ class Sidebar(Gtk.ScrolledWindow):
         self,
         on_navigate: Callable[[str], None],
         on_connect_server: Callable[[], None] | None = None,
+        on_open_new_tab: Callable[[str], None] | None = None,
+        on_open_other_pane: Callable[[str], None] | None = None,
+        on_empty_trash: Callable[[], None] | None = None,
+        on_open_terminal: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__()
         self._on_navigate = on_navigate
         self._on_connect_server = on_connect_server
+        self._on_open_new_tab = on_open_new_tab
+        self._on_open_other_pane = on_open_other_pane
+        self._on_empty_trash = on_empty_trash
+        self._on_open_terminal = on_open_terminal
         self._rows_meta: dict[Gtk.ListBoxRow, dict] = {}
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.get_style_context().add_class("nfile-sidebar")
@@ -48,6 +56,7 @@ class Sidebar(Gtk.ScrolledWindow):
         self._listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self._listbox.set_activate_on_single_click(True)
         self._listbox.connect("row-activated", self._on_row_activated)
+        self._listbox.connect("button-press-event", self._on_button_press)
         self.add(self._listbox)
 
         self._vol_monitor = Gio.VolumeMonitor.get()
@@ -72,6 +81,7 @@ class Sidebar(Gtk.ScrolledWindow):
         uri: str,
         mount: Gio.Mount | None = None,
         volume: Gio.Volume | None = None,
+        bookmark: bool = False,
     ) -> None:
         row = Gtk.ListBoxRow()
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
@@ -90,7 +100,7 @@ class Sidebar(Gtk.ScrolledWindow):
             box.pack_end(ej, False, False, 0)
 
         row.add(box)
-        self._rows_meta[row] = {"uri": uri, "mount": mount, "volume": volume}
+        self._rows_meta[row] = {"uri": uri, "mount": mount, "volume": volume, "bookmark": bookmark}
         self._listbox.add(row)
 
     def refresh(self) -> None:
@@ -118,7 +128,7 @@ class Sidebar(Gtk.ScrolledWindow):
         if bookmarks:
             self._add_header("BOOKMARKS")
             for label, uri in bookmarks:
-                self._add_place(label, "folder-symbolic", uri)
+                self._add_place(label, "folder-symbolic", uri, bookmark=True)
 
         self._add_header("DEVICES")
         self._add_place("File System", "drive-harddisk-symbolic", "/")
@@ -179,6 +189,78 @@ class Sidebar(Gtk.ScrolledWindow):
                 self._on_navigate(mount.get_root().get_uri())
             self.refresh()
         except GLib.Error:
+            pass
+
+    def _on_button_press(self, lb: Gtk.ListBox, event: Gdk.EventButton) -> bool:
+        if event.button != 3:
+            return False
+        row = lb.get_row_at_y(int(event.y))
+        if row is None:
+            return False
+        meta = self._rows_meta.get(row)
+        if not meta:
+            return False
+
+        menu = Gtk.Menu()
+
+        def _add(label: str, cb, enabled: bool = True) -> None:
+            mi = Gtk.MenuItem(label=label)
+            mi.set_sensitive(enabled)
+            mi.connect("activate", lambda *_: cb())
+            menu.append(mi)
+
+        if meta.get("connect") and self._on_connect_server is not None:
+            _add("Connect to Server…", self._on_connect_server)
+        elif meta["volume"] is not None and not meta["uri"]:
+            vol: Gio.Volume = meta["volume"]
+            _add("Mount", lambda: vol.mount(Gio.MountMountFlags.NONE, None, None, self._on_mount_done, vol))
+        else:
+            uri = meta["uri"]
+            _add("Open", lambda: self._on_navigate(uri))
+            if self._on_open_new_tab is not None:
+                _add("Open in New Tab", lambda: self._on_open_new_tab(uri))
+            if self._on_open_other_pane is not None:
+                _add("Open in Other Pane", lambda: self._on_open_other_pane(uri))
+
+            gfile = Gio.File.new_for_commandline_arg(uri)
+            local_path = gfile.get_path()
+            if uri == "trash:///":
+                if self._on_empty_trash is not None:
+                    menu.append(Gtk.SeparatorMenuItem())
+                    _add("Empty Trash", self._on_empty_trash)
+            else:
+                menu.append(Gtk.SeparatorMenuItem())
+                if local_path and self._on_open_terminal is not None:
+                    _add("Open in Terminal", lambda p=local_path: self._on_open_terminal(p))
+                copy_text = local_path or gfile.get_uri()
+                _add("Copy Path", lambda t=copy_text: Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(t, -1))
+
+            mount = meta.get("mount")
+            if mount is not None and (mount.can_unmount() or mount.can_eject()):
+                menu.append(Gtk.SeparatorMenuItem())
+                _add("Eject" if mount.can_eject() else "Unmount", lambda m=mount: self._eject_mount(m))
+
+            if meta.get("bookmark"):
+                menu.append(Gtk.SeparatorMenuItem())
+                _add("Remove from Sidebar", lambda u=uri: self._remove_bookmark(u))
+
+        menu.attach_to_widget(lb, None)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+        return True
+
+    def _remove_bookmark(self, uri: str) -> None:
+        bfile = os.path.expanduser("~/.config/gtk-3.0/bookmarks")
+        if not os.path.isfile(bfile):
+            return
+        try:
+            with open(bfile, "r", encoding="utf-8") as fh:
+                lines = fh.readlines()
+            kept = [ln for ln in lines if not ln.strip().startswith(uri)]
+            with open(bfile, "w", encoding="utf-8") as fh:
+                fh.writelines(kept)
+            self.refresh()
+        except Exception:
             pass
 
     def _eject_mount(self, mount: Gio.Mount) -> None:

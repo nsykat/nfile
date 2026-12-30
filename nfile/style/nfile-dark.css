@@ -135,6 +135,7 @@ entry.nfile-search:focus {
 }
 
 .nfile-sidebar row {
+    background-color: transparent;
     border-radius: 8px;
     margin: 1px 6px;
     padding: 5px 8px;

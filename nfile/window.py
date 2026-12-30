@@ -109,7 +109,14 @@ class NFileWindow(Gtk.ApplicationWindow):
         # Main horizontal layout: Sidebar | Tabs(Left/Right Panes) | PreviewPane
         self._main_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self._main_paned.set_position(int(settings.get("sidebar_width", 220)))
-        self.sidebar = Sidebar(lambda uri: self.active_pane.navigate(uri), on_connect_server=self.open_connect_server)
+        self.sidebar = Sidebar(
+            lambda uri: self.active_pane.navigate(uri),
+            on_connect_server=self.open_connect_server,
+            on_open_new_tab=self.add_tab,
+            on_open_other_pane=self._open_uri_in_other_pane,
+            on_empty_trash=self.empty_trash,
+            on_open_terminal=open_terminal_in,
+        )
         self._main_paned.pack1(self.sidebar, False, False)
 
         self._right_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
@@ -854,12 +861,15 @@ class NFileWindow(Gtk.ApplicationWindow):
                 fh.write(f"{entry.uri} {entry.display_name}\n")
         self.sidebar.refresh()
 
-    def _open_in_other_pane(self, entry: FileEntry) -> None:
+    def _open_uri_in_other_pane(self, uri: str) -> None:
         if not self._dual_pane:
             self._toggle_split()
         other = self._opposite_pane()
         if other is not None:
-            other.navigate(entry.uri)
+            other.navigate(uri)
+
+    def _open_in_other_pane(self, entry: FileEntry) -> None:
+        self._open_uri_in_other_pane(entry.uri)
 
     def _open_properties(self, entry: FileEntry) -> None:
         dlg = PropertiesDialog(self, entry)
