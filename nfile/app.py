@@ -8,12 +8,31 @@ from typing import List
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, Gtk
 
 from nfile import __app_id__
 from nfile.dbus_service import FileManager1Service
 from nfile.settings import Settings
 from nfile.window import NFileWindow
+
+
+def _load_nos_css(settings: Settings) -> None:
+    if settings.get("theme", "nos-dark") != "nos-dark":
+        return
+    css_path = os.path.join(os.path.dirname(__file__), "style", "nfile-dark.css")
+    if not os.path.isfile(css_path):
+        return
+    provider = Gtk.CssProvider()
+    try:
+        provider.load_from_path(css_path)
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+    except Exception:
+        pass
 
 
 class NFileApplication(Gtk.Application):
@@ -35,21 +54,7 @@ class NFileApplication(Gtk.Application):
         if self._css_loaded:
             return
         self._css_loaded = True
-        if self.settings.get("theme", "nos-dark") != "nos-dark":
-            return
-        css_path = os.path.join(os.path.dirname(__file__), "style", "nfile-dark.css")
-        if not os.path.isfile(css_path):
-            return
-        provider = Gtk.CssProvider()
-        try:
-            provider.load_from_path(css_path)
-            screen = Gdk.Screen.get_default()
-            if screen is not None:
-                Gtk.StyleContext.add_provider_for_screen(
-                    screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-                )
-        except Exception:
-            pass
+        _load_nos_css(self.settings)
 
     def _open_window(self, start_uri: str | None = None) -> NFileWindow:
         win = NFileWindow(self, self.settings, start_uri=start_uri)
@@ -71,11 +76,16 @@ class NFileApplication(Gtk.Application):
 def main(argv: List[str] | None = None) -> int:
     args = list(sys.argv if argv is None else argv)
     if "--desktop" in args:
-        app = NFileApplication()
-        app.do_startup()
+        import subprocess
+
+        settings = Settings()
+        _load_nos_css(settings)
         from nfile.desktop.desktop_window import DesktopWindow
 
-        win = DesktopWindow(on_open_folder=lambda uri: app._open_window(uri))
+        def _open_folder(uri: str) -> None:
+            subprocess.Popen(["nfile", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        win = DesktopWindow(on_open_folder=_open_folder)
         win.connect("destroy", Gtk.main_quit)
         win.show_all()
         Gtk.main()
