@@ -18,6 +18,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "window_width": 1060,
     "window_height": 680,
     "sidebar_width": 220,
+    "show_preview": False,
+    "dual_pane": False,
     "terminal_cmd": "",           # auto-detect if blank
 }
 

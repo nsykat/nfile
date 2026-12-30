@@ -54,6 +54,9 @@ def build_context_menu(
     undo_label: str | None,
     on_open: Callable[[FileEntry], None],
     on_open_with: Callable[[FileEntry], None],
+    on_open_new_tab: Callable[[FileEntry], None] | None,
+    on_open_other_pane: Callable[[FileEntry], None] | None,
+    on_quick_look: Callable[[FileEntry], None] | None,
     on_new_folder: Callable[[], None],
     on_new_file: Callable[[str | None], None],
     on_cut: Callable[[List[FileEntry]], None],
@@ -94,6 +97,12 @@ def build_context_menu(
         )
         if len(selected) == 1:
             _add_item(menu, "Open With…", lambda: on_open_with(first))
+            if first.is_dir and on_open_new_tab is not None:
+                _add_item(menu, "Open in New Tab", lambda: on_open_new_tab(first))
+            if first.is_dir and on_open_other_pane is not None:
+                _add_item(menu, "Open in Other Pane", lambda: on_open_other_pane(first))
+            if on_quick_look is not None:
+                _add_item(menu, "Quick Look  (Space)", lambda: on_quick_look(first))
             smart = get_smart_actions(first.path or "", first.is_dir)
             if smart:
                 _add_sep(menu)

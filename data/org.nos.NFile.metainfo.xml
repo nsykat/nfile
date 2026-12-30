@@ -16,6 +16,11 @@
     <binary>nfile</binary>
   </provides>
   <releases>
+    <release version="0.3.0" date="2026-12-30">
+      <description>
+        <p>Phase 3 power features: multi-tab browsing (Ctrl+T/W), F3 Dual-Pane split view with F5 copy / F6 move between panes, F9 right-side Preview Pane (images, text/code, optional PDF, folder counts), and Space macOS-style Quick Look.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-30">
       <description>
         <p>Phase 2 file operations: cross-app clipboard, background copy/move/trash/delete queue with progress bar, conflict dialog (Replace/Skip/Keep Both), Rename (F2), New Folder/File/Templates, Duplicate, Restore/Empty Trash, Drag and Drop, and Undo/Redo.</p>
