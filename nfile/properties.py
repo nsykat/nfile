@@ -10,7 +10,7 @@ from typing import Tuple
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 from nfile.model import FileEntry
 from nfile.utils import format_mtime, format_size
@@ -69,6 +69,8 @@ class PropertiesDialog(Gtk.Dialog):
         nb = Gtk.Notebook()
         nb.get_style_context().add_class("nfile-tabs")
         nb.append_page(self._build_general(), Gtk.Label(label="General"))
+        if not entry.is_dir and entry.content_type:
+            nb.append_page(self._build_open_with(), Gtk.Label(label="Open With"))
         if entry.path and os.path.exists(entry.path):
             nb.append_page(self._build_permissions(), Gtk.Label(label="Permissions"))
             if not entry.is_dir:
@@ -132,6 +134,105 @@ class PropertiesDialog(Gtk.Dialog):
                     )
 
             threading.Thread(target=_calc, daemon=True).start()
+        return box
+
+    def _build_open_with(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_border_width(14)
+
+        ctype = self.entry.content_type or ""
+        cur_default = Gio.AppInfo.get_default_for_type(ctype, False)
+
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lbl_k = Gtk.Label(label="Default for this type:", xalign=0)
+        lbl_k.get_style_context().add_class("nfile-preview-key")
+        cur_lbl = Gtk.Label(
+            label=cur_default.get_display_name() if cur_default else "None set",
+            xalign=0,
+        )
+        cur_lbl.get_style_context().add_class("nfile-preview-meta")
+        top.pack_start(lbl_k, False, False, 0)
+        top.pack_start(cur_lbl, True, True, 0)
+        box.pack_start(top, False, False, 0)
+
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_vexpand(True)
+
+        lb = Gtk.ListBox()
+        lb.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        lb.get_style_context().add_class("nfile-sidebar")
+
+        seen_ids: set[str] = set()
+        rows_app: dict[Gtk.ListBoxRow, Gio.AppInfo] = {}
+
+        def _add_app(app: Gio.AppInfo) -> None:
+            aid = app.get_id() or app.get_display_name()
+            if aid in seen_ids or not app.should_show():
+                return
+            seen_ids.add(aid)
+            row = Gtk.ListBoxRow()
+            rb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            gicon = app.get_icon()
+            if gicon is not None:
+                img = Gtk.Image.new_from_gicon(gicon, Gtk.IconSize.MENU)
+            else:
+                img = Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.MENU)
+            rb.pack_start(img, False, False, 0)
+            rb.pack_start(Gtk.Label(label=app.get_display_name(), xalign=0), True, True, 0)
+            row.add(rb)
+            rows_app[row] = app
+            lb.add(row)
+            if cur_default is not None and aid == (cur_default.get_id() or cur_default.get_display_name()):
+                lb.select_row(row)
+
+        for app in Gio.AppInfo.get_all_for_type(ctype):
+            _add_app(app)
+        for app in sorted(Gio.AppInfo.get_all(), key=lambda a: a.get_display_name().casefold()):
+            _add_app(app)
+
+        sc.add(lb)
+        box.pack_start(sc, True, True, 0)
+
+        status_lbl = Gtk.Label(label=f"MIME type: {ctype}", xalign=0)
+        status_lbl.get_style_context().add_class("nfile-preview-key")
+        box.pack_start(status_lbl, False, False, 0)
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        set_btn = Gtk.Button(label="Set as Default")
+        set_btn.get_style_context().add_class("nfile-tool")
+
+        def _set_default(_b) -> None:
+            sel = lb.get_selected_row()
+            app = rows_app.get(sel) if sel is not None else None
+            if app is None:
+                status_lbl.set_text("Select an application first.")
+                return
+            try:
+                app.set_as_default_for_type(ctype)
+                cur_lbl.set_text(app.get_display_name())
+                status_lbl.set_text(f"Default set to {app.get_display_name()}.")
+            except GLib.Error as err:
+                status_lbl.set_text(f"Error: {err.message}")
+
+        set_btn.connect("clicked", _set_default)
+        btn_row.pack_end(set_btn, False, False, 0)
+
+        open_btn = Gtk.Button(label="Open Now")
+        open_btn.get_style_context().add_class("nfile-tool")
+
+        def _open_now(_b) -> None:
+            sel = lb.get_selected_row()
+            app = rows_app.get(sel) if sel is not None else None
+            if app is not None:
+                try:
+                    app.launch_uris([self.entry.uri], None)
+                except GLib.Error as err:
+                    status_lbl.set_text(f"Error: {err.message}")
+
+        open_btn.connect("clicked", _open_now)
+        btn_row.pack_end(open_btn, False, False, 0)
+        box.pack_start(btn_row, False, False, 0)
         return box
 
     def _build_permissions(self) -> Gtk.Widget:
