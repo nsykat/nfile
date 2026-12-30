@@ -1,4 +1,4 @@
-"""Persistent desktop icon positions & snap-to-grid helper."""
+"""Persistent desktop icon positions, view size, sorting, and grid options."""
 from __future__ import annotations
 
 import json
@@ -47,6 +47,10 @@ class DesktopPositions:
         self.path = path or default_positions_path()
         self.coords: Dict[str, Tuple[int, int]] = {}
         self.snap: bool = True
+        self.auto_arrange: bool = False
+        self.show_icons: bool = True
+        self.icon_size: int = 48  # 64 large, 48 medium, 32 small
+        self.sort_by: str = "name"  # "name", "size", "type", "mtime"
         self.load()
 
     def load(self) -> None:
@@ -57,6 +61,12 @@ class DesktopPositions:
                 data = json.load(fh)
             if isinstance(data, dict):
                 self.snap = bool(data.get("snap", True))
+                self.auto_arrange = bool(data.get("auto_arrange", False))
+                self.show_icons = bool(data.get("show_icons", True))
+                sz = int(data.get("icon_size", 48))
+                self.icon_size = sz if sz in (32, 48, 64) else 48
+                sb = str(data.get("sort_by", "name"))
+                self.sort_by = sb if sb in ("name", "size", "type", "mtime") else "name"
                 raw = data.get("items", {})
                 if isinstance(raw, dict):
                     for k, v in raw.items():
@@ -70,6 +80,10 @@ class DesktopPositions:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             payload = {
                 "snap": self.snap,
+                "auto_arrange": self.auto_arrange,
+                "show_icons": self.show_icons,
+                "icon_size": self.icon_size,
+                "sort_by": self.sort_by,
                 "items": {k: [x, y] for k, (x, y) in self.coords.items()},
             }
             tmp = self.path + ".tmp"

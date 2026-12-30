@@ -211,7 +211,7 @@ class DesktopWindow(Gtk.Window):
             if uri == "file:///":
                 continue
             name = mount.get_name()
-            pb = self._resolve_icon(mount.get_icon(), "drive-removable-media", 48)
+            pb = self._resolve_icon(mount.get_icon(), "drive-removable-media", self._positions.icon_size)
             entry = FileEntry(
                 name=name, display_name=name, uri=uri, path=root.get_path(),
                 is_dir=True, is_hidden=False, is_symlink=False, size=0, mtime=0,
@@ -251,7 +251,7 @@ class DesktopWindow(Gtk.Window):
                     tdesc = Gio.content_type_get_description(ctype)
                 except Exception:
                     tdesc = "Folder" if is_dir else "File"
-                pb = self._resolve_icon(info.get_icon(), "folder" if is_dir else "text-x-generic", 48)
+                pb = self._resolve_icon(info.get_icon(), "folder" if is_dir else "text-x-generic", self._positions.icon_size)
                 entry = FileEntry(
                     name=name,
                     display_name=label,
@@ -271,9 +271,29 @@ class DesktopWindow(Gtk.Window):
             except GLib.Error:
                 continue
 
+        if not self._positions.show_icons:
+            self._fixed.show_all()
+            return False
+
+        # Sort items cleanly when auto-arranging or choosing a sort order
+        def _sort_key(it: _DeskItem):
+            if it.is_mount:
+                return (0, it.label.casefold())
+            sb = self._positions.sort_by
+            if sb == "size" and it.entry:
+                return (1, it.entry.size)
+            if sb == "type" and it.entry:
+                return (1, it.entry.type_desc.casefold())
+            if sb == "mtime" and it.entry:
+                return (1, -it.entry.mtime)
+            return (1, it.label.casefold())
+
+        if self._positions.auto_arrange:
+            raw_items.sort(key=_sort_key)
+
         # Place items at saved coordinates or next free column slot
         for item in raw_items:
-            saved = self._positions.get(item.key)
+            saved = None if self._positions.auto_arrange else self._positions.get(item.key)
             if saved is not None:
                 x, y = saved
                 x = max(8, min(x, max(8, self._sw - GRID_W)))
@@ -450,26 +470,100 @@ class DesktopWindow(Gtk.Window):
         menu.show_all()
         menu.popup_at_pointer(event)
 
+    def _make_icon_mi(self, label: str, icon_name: str, cb=None, sensitive: bool = True, submenu: Gtk.Menu | None = None) -> Gtk.MenuItem:
+        mi = Gtk.MenuItem()
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        img = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
+        img.set_size_request(16, 16)
+        lbl = Gtk.Label(label=label, xalign=0)
+        box.pack_start(img, False, False, 0)
+        box.pack_start(lbl, True, True, 0)
+        mi.add(box)
+        mi.set_sensitive(sensitive)
+        if submenu is not None:
+            mi.set_submenu(submenu)
+        elif cb is not None:
+            mi.connect("activate", lambda *_: cb())
+        return mi
+
+    def _set_icon_size(self, sz: int) -> None:
+        self._positions.icon_size = sz
+        self._positions.save()
+        self._reload_items()
+
+    def _set_sort(self, sort_by: str) -> None:
+        self._positions.sort_by = sort_by
+        self._positions.auto_arrange = True
+        self._positions.save()
+        self._reload_items()
+
+    def _open_display_settings(self) -> None:
+        for cmd in ("nos-display-settings", "lxrandr", "arandr", "xfce4-display-settings"):
+            if shutil.which(cmd):
+                subprocess.Popen([cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+        if shutil.which("nos-control-center"):
+            subprocess.Popen(["nos-control-center"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def _show_desktop_menu(self, event: Gdk.EventButton) -> None:
         menu = Gtk.Menu()
-        self._add_mi(menu, "New Folder", self._mkdir)
-        self._add_mi(menu, "New Empty File", self._mkfile)
-        self._add_mi(menu, "Paste", self._paste_here, sensitive=self._clipboard.has_files())
-        menu.append(Gtk.SeparatorMenuItem())
+        menu.get_style_context().add_class("nfile-desk-menu")
 
-        self._add_mi(menu, "Arrange Icons Cleanly", self._arrange_icons)
-        snap_mi = Gtk.CheckMenuItem(label="Snap Icons to Grid")
+        # View submenu (matches modern dark-glass desktop menu)
+        view_sub = Gtk.Menu()
+        view_sub.get_style_context().add_class("nfile-desk-menu")
+        for lbl, sz in (("Large icons", 64), ("Medium icons", 48), ("Small icons", 32)):
+            mark = "●  " if self._positions.icon_size == sz else "    "
+            view_sub.append(self._make_icon_mi(f"{mark}{lbl}", "view-grid-symbolic", lambda s=sz: self._set_icon_size(s)))
+        view_sub.append(Gtk.SeparatorMenuItem())
+        auto_mi = Gtk.CheckMenuItem(label="Auto arrange icons")
+        auto_mi.set_active(self._positions.auto_arrange)
+        auto_mi.connect("toggled", lambda w: (setattr(self._positions, "auto_arrange", w.get_active()), self._positions.save(), self._reload_items()))
+        view_sub.append(auto_mi)
+        snap_mi = Gtk.CheckMenuItem(label="Align icons to grid")
         snap_mi.set_active(self._positions.snap)
         snap_mi.connect("toggled", lambda w: (setattr(self._positions, "snap", w.get_active()), self._positions.save()))
-        menu.append(snap_mi)
+        view_sub.append(snap_mi)
+        show_mi = Gtk.CheckMenuItem(label="Show desktop icons")
+        show_mi.set_active(self._positions.show_icons)
+        show_mi.connect("toggled", lambda w: (setattr(self._positions, "show_icons", w.get_active()), self._positions.save(), self._reload_items()))
+        view_sub.append(show_mi)
+        menu.append(self._make_icon_mi("View", "view-grid-symbolic", submenu=view_sub))
+
+        # Sort by submenu
+        sort_sub = Gtk.Menu()
+        sort_sub.get_style_context().add_class("nfile-desk-menu")
+        for lbl, key in (("Name", "name"), ("Size", "size"), ("Item type", "type"), ("Date modified", "mtime")):
+            mark = "●  " if self._positions.sort_by == key else "    "
+            sort_sub.append(self._make_icon_mi(f"{mark}{lbl}", "view-sort-ascending-symbolic", lambda k=key: self._set_sort(k)))
+        menu.append(self._make_icon_mi("Sort by", "view-sort-ascending-symbolic", submenu=sort_sub))
+
+        menu.append(self._make_icon_mi("Refresh", "view-refresh-symbolic", lambda: (self._reload_wallpaper(), self._bg_area.queue_draw(), self._reload_items())))
+        if self._clipboard.has_files():
+            menu.append(self._make_icon_mi("Paste", "edit-paste-symbolic", self._paste_here))
 
         menu.append(Gtk.SeparatorMenuItem())
-        self._add_mi(menu, "Change Wallpaper…", self._pick_wallpaper)
-        if shutil.which("nos-dock-settings"):
-            self._add_mi(menu, "Desktop and Dock Settings…", lambda: subprocess.Popen(["nos-dock-settings"]))
+
+        # New submenu
+        new_sub = Gtk.Menu()
+        new_sub.get_style_context().add_class("nfile-desk-menu")
+        new_sub.append(self._make_icon_mi("Folder", "folder-new-symbolic", self._mkdir))
+        new_sub.append(self._make_icon_mi("Text Document", "document-new-symbolic", self._mkfile))
+        menu.append(self._make_icon_mi("New", "list-add-symbolic", submenu=new_sub))
+
         menu.append(Gtk.SeparatorMenuItem())
-        self._add_mi(menu, "Refresh Desktop", lambda: (self._reload_wallpaper(), self._bg_area.queue_draw(), self._reload_items()))
-        self._add_mi(menu, "Open Terminal Here", lambda: open_terminal_in(self._desktop_dir))
+        menu.append(self._make_icon_mi("Display settings", "video-display-symbolic", self._open_display_settings))
+
+        pers_sub = Gtk.Menu()
+        pers_sub.get_style_context().add_class("nfile-desk-menu")
+        pers_sub.append(self._make_icon_mi("Change wallpaper…", "preferences-desktop-wallpaper-symbolic", self._pick_wallpaper))
+        if shutil.which("nos-dock-settings"):
+            pers_sub.append(self._make_icon_mi("Desktop and Dock Settings…", "preferences-desktop-symbolic", lambda: subprocess.Popen(["nos-dock-settings"])))
+        menu.append(self._make_icon_mi("Personalize", "preferences-desktop-appearance-symbolic", submenu=pers_sub))
+
+        menu.append(Gtk.SeparatorMenuItem())
+        menu.append(self._make_icon_mi("Open in Terminal", "utilities-terminal-symbolic", lambda: open_terminal_in(self._desktop_dir)))
+
         menu.show_all()
         menu.popup_at_pointer(event)
 
@@ -494,6 +588,15 @@ class DesktopWindow(Gtk.Window):
 
     def _on_key_press(self, _w, event: Gdk.EventKey) -> bool:
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
+        if ctrl and shift and event.keyval in (Gdk.KEY_2, Gdk.KEY_at):
+            self._set_icon_size(64)
+            return True
+        if ctrl and shift and event.keyval in (Gdk.KEY_3, Gdk.KEY_numbersign):
+            self._set_icon_size(48)
+            return True
+        if ctrl and shift and event.keyval in (Gdk.KEY_4, Gdk.KEY_dollar):
+            self._set_icon_size(32)
+            return True
         if event.keyval == Gdk.KEY_Delete:
             self._trash_selected()
             return True
