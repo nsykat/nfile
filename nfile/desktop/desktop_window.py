@@ -223,6 +223,34 @@ class DesktopWindow(Gtk.Window):
         used: set[Tuple[int, int]] = set()
         raw_items: List[_DeskItem] = []
 
+        # 0. Configurable special desktop icons (Home, Documents, Trash)
+        home_dir = os.path.expanduser("~")
+        if self._positions.show_home and os.path.isdir(home_dir):
+            pb = self._resolve_icon(None, "user-home", self._positions.icon_size)
+            raw_items.append(_DeskItem(
+                key="special:home", label="Home", uri=Gio.File.new_for_path(home_dir).get_uri(),
+                path=home_dir, is_dir=True, is_mount=True, pixbuf=pb, entry=None,
+            ))
+        if self._positions.show_documents:
+            docs_dir = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.join(home_dir, "Documents")
+            if os.path.isdir(docs_dir):
+                pb = self._resolve_icon(None, "folder-documents", self._positions.icon_size)
+                raw_items.append(_DeskItem(
+                    key="special:documents", label="Documents", uri=Gio.File.new_for_path(docs_dir).get_uri(),
+                    path=docs_dir, is_dir=True, is_mount=True, pixbuf=pb, entry=None,
+                ))
+        if self._positions.show_trash:
+            trash_files = os.path.join(home_dir, ".local", "share", "Trash", "files")
+            try:
+                is_empty = not os.listdir(trash_files)
+            except OSError:
+                is_empty = True
+            pb = self._resolve_icon(None, "user-trash" if is_empty else "user-trash-full", self._positions.icon_size)
+            raw_items.append(_DeskItem(
+                key="special:trash", label="Trash", uri="trash:///",
+                path=None, is_dir=True, is_mount=True, pixbuf=pb, entry=None,
+            ))
+
         # 1. Mounted drives (e.g. USB, VirtualBox shared folders)
         for mount in self._vol_mon.get_mounts():
             root = mount.get_root()
@@ -498,7 +526,10 @@ class DesktopWindow(Gtk.Window):
     def _show_item_menu(self, item: _DeskItem, event: Gdk.EventButton) -> None:
         menu = Gtk.Menu()
         self._add_mi(menu, "Open", lambda: self._open_item(item))
-        if not item.is_mount:
+        if item.key == "special:trash":
+            menu.append(Gtk.SeparatorMenuItem())
+            self._add_mi(menu, "Empty Trash", lambda: self._ops.empty_trash())
+        elif not item.is_mount:
             menu.append(Gtk.SeparatorMenuItem())
             self._add_mi(menu, "Cut", lambda: self._copy_selected(cut=True))
             self._add_mi(menu, "Copy", lambda: self._copy_selected(cut=False))
@@ -572,6 +603,16 @@ class DesktopWindow(Gtk.Window):
         show_mi.set_active(self._positions.show_icons)
         show_mi.connect("toggled", lambda w: (setattr(self._positions, "show_icons", w.get_active()), self._positions.save(), self._reload_items()))
         view_sub.append(show_mi)
+        view_sub.append(Gtk.SeparatorMenuItem())
+        for tlabel, tattr in (
+            ("Show Trash icon", "show_trash"),
+            ("Show Documents icon", "show_documents"),
+            ("Show Home icon", "show_home"),
+        ):
+            tmi = Gtk.CheckMenuItem(label=tlabel)
+            tmi.set_active(getattr(self._positions, tattr))
+            tmi.connect("toggled", lambda w, a=tattr: (setattr(self._positions, a, w.get_active()), self._positions.save(), self._reload_items()))
+            view_sub.append(tmi)
         menu.append(self._make_icon_mi("View", "view-grid-symbolic", submenu=view_sub))
 
         # Sort by submenu

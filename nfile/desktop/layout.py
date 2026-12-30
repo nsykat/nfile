@@ -49,6 +49,9 @@ class DesktopPositions:
         self.snap: bool = True
         self.auto_arrange: bool = False
         self.show_icons: bool = True
+        self.show_trash: bool = True
+        self.show_documents: bool = True
+        self.show_home: bool = False
         self.icon_size: int = 48  # 64 large, 48 medium, 32 small
         self.sort_by: str = "name"  # "name", "size", "type", "mtime"
         self.load()
@@ -63,6 +66,9 @@ class DesktopPositions:
                 self.snap = bool(data.get("snap", True))
                 self.auto_arrange = bool(data.get("auto_arrange", False))
                 self.show_icons = bool(data.get("show_icons", True))
+                self.show_trash = bool(data.get("show_trash", True))
+                self.show_documents = bool(data.get("show_documents", True))
+                self.show_home = bool(data.get("show_home", False))
                 sz = int(data.get("icon_size", 48))
                 self.icon_size = sz if sz in (32, 48, 64) else 48
                 sb = str(data.get("sort_by", "name"))
@@ -82,6 +88,9 @@ class DesktopPositions:
                 "snap": self.snap,
                 "auto_arrange": self.auto_arrange,
                 "show_icons": self.show_icons,
+                "show_trash": self.show_trash,
+                "show_documents": self.show_documents,
+                "show_home": self.show_home,
                 "icon_size": self.icon_size,
                 "sort_by": self.sort_by,
                 "items": {k: [x, y] for k, (x, y) in self.coords.items()},
