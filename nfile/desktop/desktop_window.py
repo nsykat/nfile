@@ -419,6 +419,19 @@ class DesktopWindow(Gtk.Window):
         if event.button == 1 and self._drag_key == key:
             item = self._items.get(key)
             if item is not None and item.widget is not None and self._drag_moved:
+                # Dragging a desktop folder or .desktop onto the bottom NDock zone pins it!
+                dropped_on_dock = event.y_root >= self._sh - 108
+                if dropped_on_dock and item.path and (item.is_dir or item.path.endswith(".desktop")) and shutil.which("ndock"):
+                    try:
+                        subprocess.Popen(["ndock", "--pin", item.path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    except Exception:
+                        pass
+                    ox, oy = self._drag_origin
+                    item.x, item.y = ox, oy
+                    self._fixed.move(item.widget, ox, oy)
+                    self._drag_key = None
+                    self._drag_moved = False
+                    return True
                 x, y = item.x, item.y
                 if self._positions.snap:
                     x, y = snap_to_grid(x, y, self._sw, self._sh)
@@ -537,6 +550,12 @@ class DesktopWindow(Gtk.Window):
             self._add_mi(menu, "Move to Trash  (Del)", self._trash_selected)
         if item.path:
             menu.append(Gtk.SeparatorMenuItem())
+            if (item.is_dir or item.path.endswith(".desktop")) and shutil.which("ndock"):
+                self._add_mi(
+                    menu,
+                    "Pin to NDock",
+                    lambda p=item.path: subprocess.Popen(["ndock", "--pin", p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
+                )
             self._add_mi(menu, "Copy Path", lambda: Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(item.path, -1))
         if item.entry is not None:
             self._add_mi(menu, "Properties…", lambda: self._show_props(item.entry))
