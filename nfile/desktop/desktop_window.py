@@ -97,6 +97,7 @@ class DesktopWindow(Gtk.Window):
             | Gdk.EventMask.POINTER_MOTION_MASK
         )
         self.connect("button-press-event", self._on_window_press)
+        self.connect("button-release-event", self._on_window_release)
 
         overlay = Gtk.Overlay()
         self._bg_area = Gtk.DrawingArea()
@@ -398,6 +399,71 @@ class DesktopWindow(Gtk.Window):
             return True
         return False
 
+    def _can_pin_item(self, item: _DeskItem) -> bool:
+        return bool(
+            item.path
+            and (item.is_dir or item.path.endswith(".desktop"))
+            and shutil.which("ndock")
+        )
+
+    def _is_in_dock_zone(self, x_root: float, y_root: float) -> bool:
+        try:
+            disp = self.get_display()
+            mon = disp.get_monitor_at_point(int(x_root), int(y_root)) or disp.get_primary_monitor()
+            if mon is not None:
+                geo = mon.get_geometry()
+                return y_root >= (geo.y + geo.height - 120)
+        except Exception:
+            pass
+        return y_root >= self._sh - 120
+
+    def _set_drag_cursor(self, copy_mode: bool) -> None:
+        gdk_win = self.get_window()
+        if gdk_win is None:
+            return
+        if copy_mode:
+            try:
+                gdk_win.set_cursor(Gdk.Cursor.new_from_name(self.get_display(), "copy"))
+            except Exception:
+                pass
+        else:
+            gdk_win.set_cursor(None)
+
+    def _finish_drag(self, key: str, x_root: float, y_root: float) -> None:
+        item = self._items.get(key)
+        self._set_drag_cursor(False)
+        if item is not None and item.widget is not None:
+            item.widget.set_opacity(1.0)
+            if self._drag_moved:
+                # Dragging a desktop folder or .desktop onto the bottom NDock zone pins it
+                dropped_on_dock = self._is_in_dock_zone(x_root, y_root) or (
+                    self._can_pin_item(item) and item.y >= self._sh - GRID_H - 22
+                )
+                if dropped_on_dock and self._can_pin_item(item):
+                    try:
+                        subprocess.Popen(
+                            ["ndock", "--pin", item.path],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                        )
+                    except Exception:
+                        pass
+                    ox, oy = self._drag_origin
+                    item.x, item.y = ox, oy
+                    self._fixed.move(item.widget, ox, oy)
+                    self._drag_key = None
+                    self._drag_moved = False
+                    return
+                x, y = item.x, item.y
+                if self._positions.snap:
+                    x, y = snap_to_grid(x, y, self._sw, self._sh)
+                item.x, item.y = x, y
+                self._fixed.move(item.widget, x, y)
+                self._positions.set(key, x, y)
+                self._positions.save()
+        self._drag_key = None
+        self._drag_moved = False
+
     def _on_item_motion(self, _w, event: Gdk.EventMotion, key: str) -> bool:
         if self._drag_key != key:
             return False
@@ -409,38 +475,26 @@ class DesktopWindow(Gtk.Window):
         if abs(dx) > 3 or abs(dy) > 3:
             self._drag_moved = True
         if self._drag_moved:
+            can_pin = self._can_pin_item(item)
+            max_y = max(36, self._sh - 24) if can_pin else max(36, self._sh - GRID_H - 40)
             nx = max(8, min(self._drag_origin[0] + dx, max(8, self._sw - GRID_W)))
-            ny = max(36, min(self._drag_origin[1] + dy, max(36, self._sh - GRID_H - 40)))
+            ny = max(36, min(self._drag_origin[1] + dy, max_y))
             item.x, item.y = nx, ny
             self._fixed.move(item.widget, nx, ny)
+            over_dock = can_pin and self._is_in_dock_zone(event.x_root, event.y_root)
+            self._set_drag_cursor(over_dock)
+            item.widget.set_opacity(0.75 if over_dock else 1.0)
         return True
 
     def _on_item_release(self, _w, event: Gdk.EventButton, key: str) -> bool:
         if event.button == 1 and self._drag_key == key:
-            item = self._items.get(key)
-            if item is not None and item.widget is not None and self._drag_moved:
-                # Dragging a desktop folder or .desktop onto the bottom NDock zone pins it!
-                dropped_on_dock = event.y_root >= self._sh - 108
-                if dropped_on_dock and item.path and (item.is_dir or item.path.endswith(".desktop")) and shutil.which("ndock"):
-                    try:
-                        subprocess.Popen(["ndock", "--pin", item.path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    except Exception:
-                        pass
-                    ox, oy = self._drag_origin
-                    item.x, item.y = ox, oy
-                    self._fixed.move(item.widget, ox, oy)
-                    self._drag_key = None
-                    self._drag_moved = False
-                    return True
-                x, y = item.x, item.y
-                if self._positions.snap:
-                    x, y = snap_to_grid(x, y, self._sw, self._sh)
-                item.x, item.y = x, y
-                self._fixed.move(item.widget, x, y)
-                self._positions.set(key, x, y)
-                self._positions.save()
-            self._drag_key = None
-            self._drag_moved = False
+            self._finish_drag(key, event.x_root, event.y_root)
+            return True
+        return False
+
+    def _on_window_release(self, _w, event: Gdk.EventButton) -> bool:
+        if event.button == 1 and self._drag_key is not None:
+            self._finish_drag(self._drag_key, event.x_root, event.y_root)
             return True
         return False
 
