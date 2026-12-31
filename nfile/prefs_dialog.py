@@ -8,6 +8,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
+from nfile.i18n import set_language, tr
 from nfile.settings import Settings
 
 
@@ -25,16 +26,18 @@ class PreferencesDialog(Gtk.Dialog):
         )
         self.settings = settings
         self._on_apply = on_apply
-        self.set_default_size(440, 340)
+        self.set_default_size(440, 360)
         self.set_border_width(12)
+        self.get_style_context().add_class("nfile-root")
 
         nb = Gtk.Notebook()
         nb.get_style_context().add_class("nfile-tabs")
-        nb.append_page(self._build_appearance(), Gtk.Label(label="Appearance"))
-        nb.append_page(self._build_behavior(), Gtk.Label(label="Behavior"))
+        nb.append_page(self._build_appearance(), Gtk.Label(label=tr("Appearance")))
+        nb.append_page(self._build_behavior(), Gtk.Label(label=tr("Behavior")))
         self.get_content_area().pack_start(nb, True, True, 0)
 
-        self.add_button("Close", Gtk.ResponseType.CLOSE)
+        close_btn = self.add_button(tr("Close"), Gtk.ResponseType.CLOSE)
+        close_btn.get_style_context().add_class("nfile-tool")
         self.show_all()
 
     def _build_appearance(self) -> Gtk.Widget:
@@ -96,5 +99,14 @@ class PreferencesDialog(Gtk.Dialog):
         hidden_chk.set_active(bool(self.settings.get("show_hidden", False)))
         hidden_chk.connect("toggled", lambda w: (self.settings.set("show_hidden", w.get_active()), self._on_apply()))
         grid.attach(hidden_chk, 0, 2, 2, 1)
+
+        grid.attach(Gtk.Label(label=f"{tr('Language')} (restart to apply):", xalign=0), 0, 3, 1, 1)
+        lang_combo = Gtk.ComboBoxText()
+        lang_combo.append("auto", "Auto (System)")
+        lang_combo.append("en", "English")
+        lang_combo.append("bn", "বাংলা (Bangla)")
+        lang_combo.set_active_id(str(self.settings.get("language", "auto")))
+        lang_combo.connect("changed", lambda w: (self.settings.set("language", w.get_active_id() or "auto"), set_language(w.get_active_id() or "auto"), self._on_apply()))
+        grid.attach(lang_combo, 1, 3, 1, 1)
 
         return grid

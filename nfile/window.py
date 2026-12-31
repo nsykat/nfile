@@ -27,8 +27,10 @@ from nfile.preview.quicklook import QuickLookWindow
 from nfile.properties import PropertiesDialog
 from nfile.search import DeepSearchDialog
 from nfile.settings import Settings
+from nfile.i18n import tr
 from nfile.sidebar import Sidebar
 from nfile.statusbar import StatusBar
+from nfile.tags import TAG_HEX, TagStore
 from nfile.thumbnails import ThumbnailService
 from nfile.utils import human_uri_display, unique_dest_name
 
@@ -59,6 +61,7 @@ class NFileWindow(Gtk.ApplicationWindow):
         self.thumbs = ThumbnailService(max_workers=2)
         self.clipboard = FileClipboard()
         self.undo = UndoStack(max_items=40)
+        self.tags = TagStore()
         self.ops = OpsQueue(self, self._on_op_progress, self._on_op_done)
         self._tabs: List[_TabSlot] = []
         saved_layout = str(settings.get("pane_layout", ""))
@@ -141,6 +144,8 @@ class NFileWindow(Gtk.ApplicationWindow):
             on_open_other_pane=self._open_uri_in_other_pane,
             on_empty_trash=self.empty_trash,
             on_open_terminal=open_terminal_in,
+            tag_store=self.tags,
+            on_open_tag=self._open_tag_dialog,
         )
         self._main_paned.pack1(self.sidebar, False, False)
 
@@ -529,13 +534,113 @@ class NFileWindow(Gtk.ApplicationWindow):
         tab_box.pack_end(close_btn, False, False, 0)
         tab_box.show_all()
 
+        tab_ev = Gtk.EventBox()
+        tab_ev.set_visible_window(False)
+        tab_ev.add(tab_box)
+        tab_ev.connect("button-press-event", self._on_tab_label_press, slot)
+        tab_ev.show_all()
+
         container.show_all()
         self._tabs.append(slot)
-        page_num = self.notebook.append_page(container, tab_box)
+        page_num = self.notebook.append_page(container, tab_ev)
         self.notebook.set_tab_reorderable(container, True)
         self.notebook.set_show_tabs(len(self._tabs) > 1)
         self.notebook.set_current_page(page_num)
         self._sync_chrome(slot.active)
+
+    def _on_tab_label_press(self, widget: Gtk.Widget, event: Gdk.EventButton, slot: _TabSlot) -> bool:
+        if event.button != 3:
+            return False
+        menu = Gtk.Menu()
+
+        def _add(label: str, cb, enabled: bool = True) -> None:
+            mi = Gtk.MenuItem(label=label)
+            mi.set_sensitive(enabled)
+            mi.connect("activate", lambda *_: cb())
+            menu.append(mi)
+
+        _add(tr("Duplicate Tab"), lambda: self.add_tab(slot.active.current_uri))
+        _add(tr("Detach to New Window"), lambda: self._detach_tab(slot), len(self._tabs) > 1)
+        menu.append(Gtk.SeparatorMenuItem())
+        _add(tr("Close Tab"), lambda: self.close_tab(slot), len(self._tabs) > 1)
+        _add(tr("Close Other Tabs"), lambda: self._close_other_tabs(slot), len(self._tabs) > 1)
+        menu.attach_to_widget(widget, None)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+        return True
+
+    def _detach_tab(self, slot: _TabSlot) -> None:
+        if len(self._tabs) <= 1:
+            return
+        uri = slot.active.current_uri
+        self.open_new_window(uri)
+        self.close_tab(slot)
+
+    def _close_other_tabs(self, keep: _TabSlot) -> None:
+        for s in list(self._tabs):
+            if s is not keep:
+                self.close_tab(s)
+
+    def _set_entries_tag(self, entries: List[FileEntry], color: Optional[str]) -> None:
+        for e in entries:
+            self.tags.set(e.uri, color)
+        self.sidebar.refresh()
+
+    def _open_tag_dialog(self, color_key: str, color_name: str) -> None:
+        uris = self.tags.uris_for(color_key)
+        dlg = Gtk.Dialog(
+            title=f"{tr('Tags')} — {tr(color_name)}",
+            transient_for=self,
+            flags=Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
+        )
+        dlg.set_default_size(480, 340)
+        dlg.set_border_width(12)
+        dlg.get_style_context().add_class("nfile-root")
+        content = dlg.get_content_area()
+        content.set_spacing(8)
+
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_vexpand(True)
+        lb = Gtk.ListBox()
+        lb.get_style_context().add_class("nfile-sidebar")
+        hex_c = TAG_HEX.get(color_key, "#38bdf8")
+        rows_uri: dict[Gtk.ListBoxRow, str] = {}
+        for u in uris:
+            row = Gtk.ListBoxRow()
+            lbl = Gtk.Label(xalign=0)
+            disp = human_uri_display(u)
+            lbl.set_markup(f'<span foreground="{hex_c}">●</span>  {disp}')
+            lbl.set_ellipsize(3)
+            row.add(lbl)
+            rows_uri[row] = u
+            lb.add(row)
+        if not uris:
+            row = Gtk.ListBoxRow()
+            row.set_selectable(False)
+            row.add(Gtk.Label(label="No items tagged yet.", xalign=0))
+            lb.add(row)
+        sc.add(lb)
+        content.pack_start(sc, True, True, 0)
+
+        def _on_act(_lb, r) -> None:
+            u = rows_uri.get(r)
+            if not u:
+                return
+            gf = Gio.File.new_for_uri(u)
+            p = gf.get_parent()
+            if p is not None and not os.path.isdir(gf.get_path() or ""):
+                self.active_pane.navigate(p.get_uri())
+            else:
+                self.active_pane.navigate(u)
+            dlg.response(Gtk.ResponseType.CLOSE)
+
+        lb.connect("row-activated", _on_act)
+        close_btn = dlg.add_button(tr("Close"), Gtk.ResponseType.CLOSE)
+        close_btn.get_style_context().add_class("nfile-tool")
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
 
     def close_tab(self, slot: Optional[_TabSlot] = None) -> None:
         if len(self._tabs) <= 1:
@@ -1060,6 +1165,8 @@ class NFileWindow(Gtk.ApplicationWindow):
             on_set_view=self.set_view_mode,
             on_set_sort=self.set_sort,
             on_add_bookmark=self._add_bookmark,
+            on_set_tag=self._set_entries_tag,
+            current_tag=self.tags.get(selected[0].uri) if len(selected) == 1 else None,
         )
         menu.popup_at_pointer(event)
 
@@ -1117,6 +1224,17 @@ class NFileWindow(Gtk.ApplicationWindow):
             return True
         if not in_entry and ctrl and key == Gdk.KEY_x:
             self.cut_selected()
+            return True
+        if not in_entry and ctrl and shift and key in (Gdk.KEY_C, Gdk.KEY_c):
+            sel = self.active_pane.get_selected()
+            if sel:
+                text = "\n".join(e.path or e.uri for e in sel)
+                Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
+            return True
+        if not in_entry and ctrl and key == Gdk.KEY_d:
+            sel = self.active_pane.get_selected()
+            if sel:
+                self.duplicate_selected(sel)
             return True
         if not in_entry and ctrl and key == Gdk.KEY_c:
             self.copy_selected()

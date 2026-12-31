@@ -1,0 +1,77 @@
+# Bangla (bn) translation catalog for nfile
+msgid ""
+msgstr ""
+"Project-Id-Version: nfile 1.3.0\n"
+"Language: bn\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Favorites"
+msgstr "প্রিয়"
+
+msgid "Devices"
+msgstr "ডিভাইস"
+
+msgid "Network"
+msgstr "নেটওয়ার্ক"
+
+msgid "Tags"
+msgstr "ট্যাগ"
+
+msgid "Home"
+msgstr "হোম"
+
+msgid "Desktop"
+msgstr "ডেস্কটপ"
+
+msgid "Documents"
+msgstr "ডকুমেন্টস"
+
+msgid "Downloads"
+msgstr "ডাউনলোডস"
+
+msgid "Pictures"
+msgstr "ছবি"
+
+msgid "Videos"
+msgstr "ভিডিও"
+
+msgid "Music"
+msgstr "মিউজিক"
+
+msgid "Trash"
+msgstr "ট্র্যাশ"
+
+msgid "New"
+msgstr "নতুন"
+
+msgid "Sort"
+msgstr "সাজান"
+
+msgid "View"
+msgstr "ভিউ"
+
+msgid "Preview"
+msgstr "প্রিভিউ"
+
+msgid "Open"
+msgstr "খুলুন"
+
+msgid "Open With"
+msgstr "খোলার অ্যাপ"
+
+msgid "Set as Default"
+msgstr "ডিফল্ট সেট করুন"
+
+msgid "This Folder Is Empty"
+msgstr "এই ফোল্ডারটি খালি"
+
+msgid "Trash Is Empty"
+msgstr "ট্র্যাশ খালি"
+
+msgid "Preferences"
+msgstr "পছন্দসমূহ"
+
+msgid "Properties"
+msgstr "প্রোপার্টিজ"

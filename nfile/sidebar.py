@@ -11,6 +11,10 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk
 
 
+from nfile.i18n import tr
+from nfile.tags import TAG_HEX, TagStore
+
+
 def _load_gtk_bookmarks() -> List[tuple[str, str]]:
     bfile = os.path.expanduser("~/.config/gtk-3.0/bookmarks")
     out: List[tuple[str, str]] = []
@@ -41,6 +45,8 @@ class Sidebar(Gtk.ScrolledWindow):
         on_open_other_pane: Callable[[str], None] | None = None,
         on_empty_trash: Callable[[], None] | None = None,
         on_open_terminal: Callable[[str], None] | None = None,
+        tag_store: TagStore | None = None,
+        on_open_tag: Callable[[str, str], None] | None = None,
     ) -> None:
         super().__init__()
         self._on_navigate = on_navigate
@@ -50,6 +56,8 @@ class Sidebar(Gtk.ScrolledWindow):
         self._on_open_other_pane = on_open_other_pane
         self._on_empty_trash = on_empty_trash
         self._on_open_terminal = on_open_terminal
+        self._tag_store = tag_store
+        self._on_open_tag = on_open_tag
         self._rows_meta: dict[Gtk.ListBoxRow, dict] = {}
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.get_style_context().add_class("nfile-sidebar")
@@ -111,16 +119,16 @@ class Sidebar(Gtk.ScrolledWindow):
         self._rows_meta.clear()
 
         home = os.path.expanduser("~")
-        self._add_header("FAVORITES")
+        self._add_header(tr("FAVORITES"))
         favs = [
-            ("Home", "user-home-symbolic", home),
-            ("Desktop", "user-desktop-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP) or os.path.join(home, "Desktop")),
-            ("Documents", "folder-documents-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.join(home, "Documents")),
-            ("Downloads", "folder-download-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.join(home, "Downloads")),
-            ("Pictures", "folder-pictures-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or os.path.join(home, "Pictures")),
-            ("Videos", "folder-videos-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) or os.path.join(home, "Videos")),
-            ("Music", "folder-music-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) or os.path.join(home, "Music")),
-            ("Trash", "user-trash-symbolic", "trash:///"),
+            (tr("Home"), "user-home-symbolic", home),
+            (tr("Desktop"), "user-desktop-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP) or os.path.join(home, "Desktop")),
+            (tr("Documents"), "folder-documents-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.join(home, "Documents")),
+            (tr("Downloads"), "folder-download-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.join(home, "Downloads")),
+            (tr("Pictures"), "folder-pictures-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or os.path.join(home, "Pictures")),
+            (tr("Videos"), "folder-videos-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) or os.path.join(home, "Videos")),
+            (tr("Music"), "folder-music-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) or os.path.join(home, "Music")),
+            (tr("Trash"), "user-trash-symbolic", "trash:///"),
         ]
         for label, icon, path in favs:
             if path.startswith("trash:///") or os.path.isdir(path):
@@ -128,12 +136,12 @@ class Sidebar(Gtk.ScrolledWindow):
 
         bookmarks = _load_gtk_bookmarks()
         if bookmarks:
-            self._add_header("BOOKMARKS")
+            self._add_header(tr("BOOKMARKS"))
             for label, uri in bookmarks:
                 self._add_place(label, "folder-symbolic", uri, bookmark=True)
 
-        self._add_header("DEVICES")
-        self._add_place("File System", "drive-harddisk-symbolic", "/")
+        self._add_header(tr("DEVICES"))
+        self._add_place(tr("File System"), "drive-harddisk-symbolic", "/")
         seen_uris = {"file:///"}
         for mount in self._vol_monitor.get_mounts():
             root = mount.get_root()
@@ -148,12 +156,24 @@ class Sidebar(Gtk.ScrolledWindow):
                 continue
             self._add_place(vol.get_name(), "drive-removable-media-symbolic", "", volume=vol)
 
+        if self._tag_store is not None and self._on_open_tag is not None:
+            active_tags = self._tag_store.active_colors()
+            if active_tags:
+                self._add_header(tr("TAGS"))
+                for tkey, tname, thex in active_tags:
+                    row = Gtk.ListBoxRow()
+                    lbl = Gtk.Label(xalign=0)
+                    lbl.set_markup(f'<span foreground="{thex}">●</span>  {tr(tname)}')
+                    row.add(lbl)
+                    self._rows_meta[row] = {"uri": "", "mount": None, "volume": None, "tag": (tkey, tname)}
+                    self._listbox.add(row)
+
         if self._on_connect_server is not None:
-            self._add_header("NETWORK")
+            self._add_header(tr("NETWORK"))
             row = Gtk.ListBoxRow()
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
             box.pack_start(Gtk.Image.new_from_icon_name("network-server-symbolic", Gtk.IconSize.MENU), False, False, 0)
-            box.pack_start(Gtk.Label(label="Connect to Server…", xalign=0), True, True, 0)
+            box.pack_start(Gtk.Label(label=tr("Connect to Server…"), xalign=0), True, True, 0)
             row.add(box)
             self._rows_meta[row] = {"uri": "", "mount": None, "volume": None, "connect": True}
             self._listbox.add(row)
@@ -173,6 +193,10 @@ class Sidebar(Gtk.ScrolledWindow):
     def _on_row_activated(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
         meta = self._rows_meta.get(row)
         if not meta:
+            return
+        if meta.get("tag") and self._on_open_tag is not None:
+            tkey, tname = meta["tag"]
+            self._on_open_tag(tkey, tname)
             return
         if meta.get("connect") and self._on_connect_server is not None:
             self._on_connect_server()
@@ -211,6 +235,10 @@ class Sidebar(Gtk.ScrolledWindow):
             mi.connect("activate", lambda *_: cb())
             menu.append(mi)
 
+        if meta.get("tag") and self._on_open_tag is not None:
+            tkey, tname = meta["tag"]
+            self._on_open_tag(tkey, tname)
+            return
         if meta.get("connect") and self._on_connect_server is not None:
             _add("Connect to Server…", self._on_connect_server)
         elif meta["volume"] is not None and not meta["uri"]:

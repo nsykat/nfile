@@ -9,9 +9,11 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk
 
+from nfile.i18n import tr
 from nfile.model import FileEntry
 from nfile.nos_integration import get_smart_actions, open_terminal_in
 from nfile.ops.archive import is_archive
+from nfile.tags import TAG_COLORS
 
 
 def _add_item(menu: Gtk.Menu, label: str, callback: Callable[[], None], sensitive: bool = True) -> None:
@@ -80,6 +82,8 @@ def build_context_menu(
     on_set_view: Callable[[str], None],
     on_set_sort: Callable[[str], None],
     on_add_bookmark: Callable[[FileEntry], None],
+    on_set_tag: Callable[[List[FileEntry], str | None], None] | None = None,
+    current_tag: str | None = None,
 ) -> Gtk.Menu:
     menu = Gtk.Menu()
 
@@ -136,7 +140,22 @@ def build_context_menu(
 
         _add_sep(menu)
         paths_text = "\n".join(e.path or e.uri for e in selected)
-        _add_item(menu, "Copy Path" if len(selected) == 1 else "Copy Paths", lambda: _copy_text(paths_text))
+        _add_item(menu, tr("Copy Path") if len(selected) == 1 else "Copy Paths", lambda: _copy_text(paths_text))
+        if on_set_tag is not None:
+            tag_sub = Gtk.Menu()
+            for tkey, tname, thex in TAG_COLORS:
+                mi = Gtk.MenuItem()
+                lbl = Gtk.Label(xalign=0)
+                mark = " ✓" if current_tag == tkey else ""
+                lbl.set_markup(f'<span foreground="{thex}">●</span>  {tr(tname)}{mark}')
+                mi.add(lbl)
+                mi.connect("activate", lambda _w, k=tkey: on_set_tag(selected, k))
+                tag_sub.append(mi)
+            _add_sep(tag_sub)
+            _add_item(tag_sub, tr("Clear Tag"), lambda: on_set_tag(selected, None))
+            tag_root = Gtk.MenuItem(label=tr("Tags"))
+            tag_root.set_submenu(tag_sub)
+            menu.append(tag_root)
         if len(selected) == 1 and first.is_dir:
             _add_item(menu, "Add to Bookmarks", lambda: on_add_bookmark(first))
             if first.path:

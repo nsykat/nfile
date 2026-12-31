@@ -13,6 +13,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 
 from nfile import __app_id__
 from nfile.dbus_service import FileManager1Service
+from nfile.i18n import set_language
 from nfile.settings import Settings
 from nfile.window import NFileWindow
 
@@ -42,6 +43,7 @@ class NFileApplication(Gtk.Application):
             flags=Gio.ApplicationFlags.HANDLES_OPEN,
         )
         self.settings = Settings()
+        set_language(str(self.settings.get("language", "auto")))
         self._css_loaded = False
         self._fm1 = FileManager1Service(lambda uri: self._open_window(uri))
 
@@ -83,6 +85,7 @@ def main(argv: List[str] | None = None) -> int:
         import subprocess
 
         settings = Settings()
+        set_language(str(settings.get("language", "auto")))
         _load_nos_css(settings)
         from nfile.desktop.desktop_window import DesktopWindow
 
