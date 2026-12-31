@@ -89,6 +89,7 @@ class DesktopWindow(Gtk.Window):
         self._drag_start_root: Tuple[float, float] = (0.0, 0.0)
         self._drag_origin: Tuple[int, int] = (0, 0)
         self._drag_moved: bool = False
+        self._drag_ghost: Optional[Gtk.Window] = None
         self._last_menu_time: int = -1
 
         self.add_events(
@@ -412,10 +413,69 @@ class DesktopWindow(Gtk.Window):
             mon = disp.get_monitor_at_point(int(x_root), int(y_root)) or disp.get_primary_monitor()
             if mon is not None:
                 geo = mon.get_geometry()
-                return y_root >= (geo.y + geo.height - 120)
+                in_y = y_root >= (geo.y + geo.height - 115)
+                cx = geo.x + geo.width / 2.0
+                half_w = min(geo.width * 0.40, 460.0)
+                in_x = abs(x_root - cx) <= half_w
+                return in_y and in_x
         except Exception:
             pass
-        return y_root >= self._sh - 120
+        cx = self._sw / 2.0
+        return y_root >= self._sh - 115 and abs(x_root - cx) <= min(self._sw * 0.40, 460.0)
+
+    def _show_drag_ghost(self, item: _DeskItem, x_root: float, y_root: float, over_dock: bool) -> None:
+        if self._drag_ghost is None:
+            ghost = Gtk.Window(type=Gtk.WindowType.POPUP)
+            ghost.set_decorated(False)
+            ghost.set_skip_taskbar_hint(True)
+            ghost.set_skip_pager_hint(True)
+            ghost.set_app_paintable(True)
+            screen = ghost.get_screen()
+            visual = screen.get_rgba_visual()
+            if visual is not None and screen.is_composited():
+                ghost.set_visual(visual)
+            ghost.connect("draw", lambda w, cr: (cr.set_source_rgba(0, 0, 0, 0), cr.set_operator(1), cr.paint(), False)[-1])
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            img = Gtk.Image.new_from_pixbuf(item.pixbuf)
+            img.set_halign(Gtk.Align.CENTER)
+            box.pack_start(img, False, False, 0)
+            badge = Gtk.Label(label="+ Pin to NDock")
+            badge_css = Gtk.CssProvider()
+            badge_css.load_from_data(
+                b"label { background: rgba(11, 16, 32, 0.90); color: #e2e8f0; "
+                b"border: 1px solid rgba(56, 189, 248, 0.55); border-radius: 9px; "
+                b"padding: 2px 8px; font-size: 11px; font-weight: 600; }"
+            )
+            badge.get_style_context().add_provider(
+                badge_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+            badge.set_halign(Gtk.Align.CENTER)
+            box.pack_start(badge, False, False, 0)
+            ghost.add(box)
+            ghost._badge = badge  # type: ignore[attr-defined]
+            ghost.set_opacity(0.92)
+            self._drag_ghost = ghost
+        badge = getattr(self._drag_ghost, "_badge", None)
+        if badge is not None:
+            badge.set_visible(over_dock)
+        self._drag_ghost.show()
+        self._drag_ghost.get_child().show()
+        for ch in self._drag_ghost.get_child().get_children():
+            if ch is badge:
+                ch.set_visible(over_dock)
+            else:
+                ch.show()
+        gw = max(56, item.pixbuf.get_width())
+        gh = max(56, item.pixbuf.get_height())
+        self._drag_ghost.move(int(x_root - gw // 2), int(y_root - gh // 2))
+
+    def _hide_drag_ghost(self) -> None:
+        if self._drag_ghost is not None:
+            try:
+                self._drag_ghost.destroy()
+            except Exception:
+                pass
+            self._drag_ghost = None
 
     def _set_drag_cursor(self, copy_mode: bool) -> None:
         gdk_win = self.get_window()
@@ -431,15 +491,13 @@ class DesktopWindow(Gtk.Window):
 
     def _finish_drag(self, key: str, x_root: float, y_root: float) -> None:
         item = self._items.get(key)
+        self._hide_drag_ghost()
         self._set_drag_cursor(False)
         if item is not None and item.widget is not None:
             item.widget.set_opacity(1.0)
             if self._drag_moved:
-                # Dragging a desktop folder or .desktop onto the bottom NDock zone pins it
-                dropped_on_dock = self._is_in_dock_zone(x_root, y_root) or (
-                    self._can_pin_item(item) and item.y >= self._sh - GRID_H - 22
-                )
-                if dropped_on_dock and self._can_pin_item(item):
+                # Dragging a desktop folder or .desktop onto the bottom NDock pill pins it
+                if self._can_pin_item(item) and self._is_in_dock_zone(x_root, y_root):
                     try:
                         subprocess.Popen(
                             ["ndock", "--pin", item.path],
@@ -476,14 +534,22 @@ class DesktopWindow(Gtk.Window):
             self._drag_moved = True
         if self._drag_moved:
             can_pin = self._can_pin_item(item)
-            max_y = max(36, self._sh - 24) if can_pin else max(36, self._sh - GRID_H - 40)
-            nx = max(8, min(self._drag_origin[0] + dx, max(8, self._sw - GRID_W)))
-            ny = max(36, min(self._drag_origin[1] + dy, max_y))
-            item.x, item.y = nx, ny
-            self._fixed.move(item.widget, nx, ny)
             over_dock = can_pin and self._is_in_dock_zone(event.x_root, event.y_root)
-            self._set_drag_cursor(over_dock)
-            item.widget.set_opacity(0.75 if over_dock else 1.0)
+            if over_dock:
+                # Keep desktop icon at its original slot (dimmed) and float a POPUP ghost above NDock
+                ox, oy = self._drag_origin
+                self._fixed.move(item.widget, ox, oy)
+                item.widget.set_opacity(0.45)
+                self._show_drag_ghost(item, event.x_root, event.y_root, over_dock=True)
+                self._set_drag_cursor(True)
+            else:
+                self._hide_drag_ghost()
+                self._set_drag_cursor(False)
+                item.widget.set_opacity(1.0)
+                nx = max(8, min(self._drag_origin[0] + dx, max(8, self._sw - GRID_W)))
+                ny = max(36, min(self._drag_origin[1] + dy, max(36, self._sh - GRID_H - 40)))
+                item.x, item.y = nx, ny
+                self._fixed.move(item.widget, nx, ny)
         return True
 
     def _on_item_release(self, _w, event: Gdk.EventButton, key: str) -> bool:
