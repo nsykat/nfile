@@ -18,6 +18,56 @@ from nfile.utils import format_size as fmt_size
 
 _SKIP_TOP = {"/proc", "/sys", "/dev", "/run", "/tmp/.mount_"}
 
+_NETWORK_FSTYPES = {
+    "vboxsf",
+    "cifs",
+    "smb3",
+    "smbfs",
+    "nfs",
+    "nfs4",
+    "sshfs",
+    "fuse.sshfs",
+    "fuse.gvfsd-fuse",
+    "fuse.rclone",
+    "fuse.smb",
+    "ftpfs",
+    "curlftpfs",
+    "davfs",
+    "glusterfs",
+    "ceph",
+}
+
+
+def _read_mount_fstypes() -> dict[str, str]:
+    """Map normalized mount point -> filesystem type from /proc/mounts."""
+    fs_map: dict[str, str] = {}
+    try:
+        with open("/proc/mounts", "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 3:
+                    mp = parts[1].replace("\\040", " ").replace("\\011", "\t")
+                    fs_map[os.path.abspath(mp)] = parts[2].lower()
+    except OSError:
+        pass
+    return fs_map
+
+
+def _classify_drive(name: str, mp: str, fstype: str) -> tuple[str, str]:
+    """Return (category, icon_name) for a drive: 'local', 'removable', or 'network'."""
+    if mp == "/":
+        return "local", "drive-harddisk-symbolic"
+    if (
+        fstype in _NETWORK_FSTYPES
+        or "/gvfs/" in mp
+        or mp.endswith("/gvfs")
+        or name.lower().startswith("sf_")
+    ):
+        return "network", "folder-remote-symbolic"
+    if mp.startswith("/media/") or mp.startswith("/run/media/"):
+        return "removable", "drive-removable-media-symbolic"
+    return "local", "drive-harddisk-symbolic"
+
 
 @dataclass
 class DriveInfo:
@@ -28,6 +78,8 @@ class DriveInfo:
     free: int
     pct: float
     icon_name: str
+    category: str = "local"  # "local" | "removable" | "network"
+    fstype: str = ""
 
 
 @dataclass
@@ -44,8 +96,9 @@ def get_drives() -> List[DriveInfo]:
     """Return live mounted drives with statvfs usage stats (always includes /)."""
     drives: List[DriveInfo] = []
     seen: set[str] = set()
+    fs_map = _read_mount_fstypes()
 
-    def _add(name: str, mp: str, icon: str) -> None:
+    def _add(name: str, mp: str) -> None:
         mp = os.path.abspath(mp)
         if mp in seen or not os.path.isdir(mp):
             return
@@ -56,19 +109,33 @@ def get_drives() -> List[DriveInfo]:
             used = max(0, total - (st.f_bfree * st.f_frsize))
             if total <= 0:
                 return
+            fstype = fs_map.get(mp, "")
+            category, icon = _classify_drive(name, mp, fstype)
             pct = min(100.0, (used / total) * 100.0)
             seen.add(mp)
-            drives.append(DriveInfo(name=name, mount_point=mp, total=total, used=used, free=free, pct=pct, icon_name=icon))
+            drives.append(
+                DriveInfo(
+                    name=name,
+                    mount_point=mp,
+                    total=total,
+                    used=used,
+                    free=free,
+                    pct=pct,
+                    icon_name=icon,
+                    category=category,
+                    fstype=fstype,
+                )
+            )
         except OSError:
             return
 
-    _add("NOS (File System)", "/", "drive-harddisk-symbolic")
+    _add("NOS (File System)", "/")
     try:
         for mount in Gio.VolumeMonitor.get().get_mounts():
             root = mount.get_root()
             mp = root.get_path()
             if mp:
-                _add(mount.get_name() or os.path.basename(mp), mp, "drive-removable-media-symbolic")
+                _add(mount.get_name() or os.path.basename(mp), mp)
     except Exception:
         pass
     return drives
@@ -217,6 +284,10 @@ class ThisPCView(Gtk.ScrolledWindow):
         super().__init__()
         self._on_open_folder = on_open_folder
         self._on_open_storage_tab = on_open_storage_tab
+        self._selected_key: Optional[str] = None
+        self._selected_path: Optional[str] = None
+        self._card_widgets: dict[str, Gtk.Widget] = {}
+        self._drive_revealers: dict[str, Gtk.Revealer] = {}
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
 
         css = Gtk.CssProvider()
@@ -231,8 +302,8 @@ class ThisPCView(Gtk.ScrolledWindow):
                 font-size: 8.5pt;
                 font-weight: 700;
                 letter-spacing: 0.8px;
-                margin-top: 6px;
-                margin-bottom: 4px;
+                margin-top: 8px;
+                margin-bottom: 2px;
             }
             .nfile-pc-card {
                 background-image: none;
@@ -244,24 +315,41 @@ class ThisPCView(Gtk.ScrolledWindow):
             }
             .nfile-pc-card:hover {
                 background-color: rgba(30, 44, 72, 0.92);
-                border-color: rgba(56, 189, 248, 0.45);
+                border-color: rgba(56, 189, 248, 0.42);
+            }
+            .nfile-pc-card-selected {
+                background-color: rgba(30, 52, 86, 0.96);
+                border: 1px solid rgba(56, 189, 248, 0.78);
             }
             .nfile-pc-title { color: #f8fafc; font-weight: 600; font-size: 10pt; }
             .nfile-pc-sub { color: #94a3b8; font-size: 8.4pt; }
+            .nfile-pc-act-row {
+                margin-top: 8px;
+            }
             .nfile-pc-mini {
                 background-image: none;
-                background-color: rgba(30, 41, 59, 0.85);
-                border: 1px solid rgba(148, 163, 184, 0.22);
+                background-color: rgba(30, 41, 59, 0.90);
+                border: 1px solid rgba(148, 163, 184, 0.24);
                 border-radius: 7px;
                 color: #cbd5e1;
-                padding: 2px 9px;
+                padding: 3px 10px;
                 font-size: 8.2pt;
                 font-weight: 600;
                 box-shadow: none;
             }
             .nfile-pc-mini:hover {
+                background-color: rgba(56, 189, 248, 0.24);
+                border-color: rgba(56, 189, 248, 0.55);
+                color: #ffffff;
+            }
+            .nfile-pc-mini-primary {
                 background-color: rgba(56, 189, 248, 0.22);
-                border-color: rgba(56, 189, 248, 0.50);
+                border-color: rgba(56, 189, 248, 0.55);
+                color: #e0f2fe;
+            }
+            .nfile-pc-mini-primary:hover {
+                background-color: rgba(56, 189, 248, 0.38);
+                border-color: rgba(125, 211, 252, 0.85);
                 color: #ffffff;
             }
             """
@@ -270,16 +358,122 @@ class ThisPCView(Gtk.ScrolledWindow):
             Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-        self._root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self._root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self._root.get_style_context().add_class("nfile-thispc-root")
         self.add(self._root)
         self.refresh()
 
+    def _select_item(self, key: Optional[str], path: Optional[str] = None) -> None:
+        self._selected_key = key
+        self._selected_path = path
+        for k, widget in self._card_widgets.items():
+            ctx = widget.get_style_context()
+            if k == key:
+                ctx.add_class("nfile-pc-card-selected")
+            else:
+                ctx.remove_class("nfile-pc-card-selected")
+        for k, rev in self._drive_revealers.items():
+            rev.set_reveal_child(k == key)
+
+    def _on_card_button_press(
+        self,
+        _widget: Gtk.Widget,
+        event: Gdk.EventButton,
+        key: str,
+        path: str,
+    ) -> bool:
+        if event.button != 1:
+            return False
+        if event.type == Gdk.EventType._2BUTTON_PRESS:
+            self._on_open_folder(path)
+            return True
+        self._select_item(key, path)
+        return True
+
+    def _build_drive_section(self, title: str, drives: List[DriveInfo]) -> None:
+        if not drives:
+            return
+        d_hdr = Gtk.Label(label=title, xalign=0)
+        d_hdr.get_style_context().add_class("nfile-thispc-hdr")
+        self._root.pack_start(d_hdr, False, False, 0)
+
+        d_grid = Gtk.FlowBox()
+        d_grid.set_selection_mode(Gtk.SelectionMode.NONE)
+        d_grid.set_max_children_per_line(3)
+        d_grid.set_min_children_per_line(1)
+        d_grid.set_column_spacing(12)
+        d_grid.set_row_spacing(12)
+        d_grid.set_homogeneous(True)
+
+        for d in drives:
+            key = f"drive:{d.mount_point}"
+            ebox = Gtk.EventBox()
+            ebox.set_visible_window(True)
+            ebox.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+            ebox.connect("button-press-event", self._on_card_button_press, key, d.mount_point)
+
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            card.get_style_context().add_class("nfile-pc-card")
+            ebox.add(card)
+
+            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            img = Gtk.Image.new_from_icon_name(d.icon_name, Gtk.IconSize.DND)
+            img.set_pixel_size(34)
+            hdr.pack_start(img, False, False, 0)
+            tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t_lbl = Gtk.Label(label=d.name, xalign=0)
+            t_lbl.get_style_context().add_class("nfile-pc-title")
+            t_lbl.set_ellipsize(3)  # PANGO_ELLIPSIZE_END
+            s_lbl = Gtk.Label(label=f"{fmt_size(d.free)} free of {fmt_size(d.total)} ({d.pct:.0f}%)", xalign=0)
+            s_lbl.get_style_context().add_class("nfile-pc-sub")
+            tbox.pack_start(t_lbl, False, False, 0)
+            tbox.pack_start(s_lbl, False, False, 0)
+            hdr.pack_start(tbox, True, True, 0)
+            card.pack_start(hdr, False, False, 0)
+
+            card.pack_start(_make_usage_bar_widget(d.pct), False, False, 0)
+
+            # Action buttons revealed only when this drive card is selected (single-click)
+            rev = Gtk.Revealer()
+            rev.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+            rev.set_transition_duration(120)
+            rev.set_reveal_child(key == self._selected_key)
+
+            act = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            act.get_style_context().add_class("nfile-pc-act-row")
+            b_op = Gtk.Button(label="Open")
+            b_op.get_style_context().add_class("nfile-pc-mini")
+            b_op.get_style_context().add_class("nfile-pc-mini-primary")
+            b_op.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_folder(mp))
+            b_an = Gtk.Button(label="Analyze")
+            b_an.get_style_context().add_class("nfile-pc-mini")
+            b_an.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_storage_tab(1, mp))
+            act.pack_start(b_op, False, False, 0)
+            act.pack_start(b_an, False, False, 0)
+            if d.mount_point == "/":
+                b_cl = Gtk.Button(label="Clean Up")
+                b_cl.get_style_context().add_class("nfile-pc-mini")
+                b_cl.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_storage_tab(2, mp))
+                act.pack_start(b_cl, False, False, 0)
+            rev.add(act)
+            card.pack_start(rev, False, False, 0)
+
+            self._card_widgets[key] = card
+            self._drive_revealers[key] = rev
+            if key == self._selected_key:
+                card.get_style_context().add_class("nfile-pc-card-selected")
+
+            d_grid.add(ebox)
+
+        self._root.pack_start(d_grid, False, False, 0)
+
     def refresh(self) -> None:
+        self._card_widgets.clear()
+        self._drive_revealers.clear()
         for ch in self._root.get_children():
             self._root.remove(ch)
 
-        # Section 1: Quick Folders (compact 3-column grid)
+        # Section 1: Quick Folders (single-click select, double-click open)
         home = os.path.expanduser("~")
         folders = [
             ("Desktop", "user-desktop-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP) or os.path.join(home, "Desktop")),
@@ -303,74 +497,38 @@ class ThisPCView(Gtk.ScrolledWindow):
         for label, icon, path in folders:
             if not os.path.isdir(path):
                 continue
-            btn = Gtk.Button()
-            btn.get_style_context().add_class("nfile-pc-card")
-            hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            key = f"folder:{path}"
+            ebox = Gtk.EventBox()
+            ebox.set_visible_window(True)
+            ebox.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+            ebox.connect("button-press-event", self._on_card_button_press, key, path)
+
+            card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            card.get_style_context().add_class("nfile-pc-card")
             img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
-            hb.pack_start(img, False, False, 0)
+            card.pack_start(img, False, False, 0)
             lbl = Gtk.Label(label=label, xalign=0)
             lbl.get_style_context().add_class("nfile-pc-title")
-            hb.pack_start(lbl, True, True, 0)
-            btn.add(hb)
-            btn.connect("clicked", lambda _b, p=path: self._on_open_folder(p))
-            f_grid.add(btn)
+            card.pack_start(lbl, True, True, 0)
+            ebox.add(card)
+
+            self._card_widgets[key] = card
+            if key == self._selected_key:
+                card.get_style_context().add_class("nfile-pc-card-selected")
+
+            f_grid.add(ebox)
         self._root.pack_start(f_grid, False, False, 0)
 
-        # Section 2: Devices and Drives (Windows "This PC" style 3-column grid with usage bars)
-        d_hdr = Gtk.Label(label="DEVICES AND DRIVES", xalign=0)
-        d_hdr.get_style_context().add_class("nfile-thispc-hdr")
-        self._root.pack_start(d_hdr, False, False, 0)
+        # Categorized drives: Local, Removable (if present), Network & Shared (if present)
+        all_drives = get_drives()
+        local_drives = [d for d in all_drives if d.category == "local"]
+        removable_drives = [d for d in all_drives if d.category == "removable"]
+        network_drives = [d for d in all_drives if d.category == "network"]
 
-        d_grid = Gtk.FlowBox()
-        d_grid.set_selection_mode(Gtk.SelectionMode.NONE)
-        d_grid.set_max_children_per_line(3)
-        d_grid.set_min_children_per_line(1)
-        d_grid.set_column_spacing(12)
-        d_grid.set_row_spacing(12)
-        d_grid.set_homogeneous(True)
+        self._build_drive_section("DEVICES AND DRIVES", local_drives)
+        self._build_drive_section("REMOVABLE DRIVES", removable_drives)
+        self._build_drive_section("NETWORK & SHARED LOCATIONS", network_drives)
 
-        for d in get_drives():
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            card.get_style_context().add_class("nfile-pc-card")
-
-            top_btn = Gtk.Button()
-            top_btn.set_relief(Gtk.ReliefStyle.NONE)
-            top_btn.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_folder(mp))
-            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            img = Gtk.Image.new_from_icon_name(d.icon_name, Gtk.IconSize.DND)
-            img.set_pixel_size(34)
-            hdr.pack_start(img, False, False, 0)
-            tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            t_lbl = Gtk.Label(label=d.name, xalign=0)
-            t_lbl.get_style_context().add_class("nfile-pc-title")
-            s_lbl = Gtk.Label(label=f"{fmt_size(d.free)} free of {fmt_size(d.total)} ({d.pct:.0f}%)", xalign=0)
-            s_lbl.get_style_context().add_class("nfile-pc-sub")
-            tbox.pack_start(t_lbl, False, False, 0)
-            tbox.pack_start(s_lbl, False, False, 0)
-            hdr.pack_start(tbox, True, True, 0)
-            top_btn.add(hdr)
-            card.pack_start(top_btn, False, False, 0)
-
-            card.pack_start(_make_usage_bar_widget(d.pct), False, False, 0)
-
-            act = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            b_op = Gtk.Button(label="Open")
-            b_op.get_style_context().add_class("nfile-pc-mini")
-            b_op.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_folder(mp))
-            b_an = Gtk.Button(label="Analyze")
-            b_an.get_style_context().add_class("nfile-pc-mini")
-            b_an.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_storage_tab(1, mp))
-            act.pack_start(b_op, False, False, 0)
-            act.pack_start(b_an, False, False, 0)
-            if d.mount_point == "/":
-                b_cl = Gtk.Button(label="Clean Up")
-                b_cl.get_style_context().add_class("nfile-pc-mini")
-                b_cl.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_storage_tab(2, mp))
-                act.pack_start(b_cl, False, False, 0)
-            card.pack_start(act, False, False, 0)
-            d_grid.add(card)
-
-        self._root.pack_start(d_grid, False, False, 0)
         self._root.show_all()
 
 
