@@ -151,7 +151,6 @@ class Sidebar(Gtk.ScrolledWindow):
             row_pc.add(box_pc)
             self._rows_meta[row_pc] = {"uri": "", "mount": None, "volume": None, "storage": True}
             self._listbox.add(row_pc)
-        self._add_place(tr("File System"), "drive-harddisk-symbolic", "/")
         seen_uris = {"file:///"}
         for mount in self._vol_monitor.get_mounts():
             root = mount.get_root()
