@@ -29,6 +29,7 @@ from nfile.search import DeepSearchDialog
 from nfile.settings import Settings
 from nfile.i18n import tr
 from nfile.sidebar import Sidebar
+from nfile.storage import StorageDialog, root_low_disk_info
 from nfile.statusbar import StatusBar
 from nfile.tags import TAG_HEX, TagStore
 from nfile.thumbnails import ThumbnailService
@@ -133,6 +134,22 @@ class NFileWindow(Gtk.ApplicationWindow):
         cmdbar = self._build_command_bar()
         vbox.pack_start(cmdbar, False, False, 0)
 
+        # Low-disk safety warning banner (auto-shown when / is >= 90% full or < 1 GB free)
+        self._low_disk_rev = Gtk.Revealer()
+        ld_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        ld_box.set_margin_start(10)
+        ld_box.set_margin_end(10)
+        ld_box.set_margin_top(4)
+        ld_box.set_margin_bottom(4)
+        self._low_disk_lbl = Gtk.Label(label="", xalign=0)
+        ld_box.pack_start(self._low_disk_lbl, True, True, 0)
+        ld_btn = Gtk.Button(label="Clean Up…")
+        ld_btn.connect("clicked", lambda *_: self.open_storage(initial_tab=2))
+        ld_box.pack_end(ld_btn, False, False, 0)
+        self._low_disk_rev.add(ld_box)
+        vbox.pack_start(self._low_disk_rev, False, False, 0)
+        self._refresh_low_disk_banner()
+
         # Main horizontal layout: Sidebar | Tabs(Left/Right Panes) | PreviewPane
         self._main_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self._main_paned.set_position(int(settings.get("sidebar_width", 220)))
@@ -146,6 +163,7 @@ class NFileWindow(Gtk.ApplicationWindow):
             on_open_terminal=open_terminal_in,
             tag_store=self.tags,
             on_open_tag=self._open_tag_dialog,
+            on_open_storage=lambda: self.open_storage(initial_tab=0),
         )
         self._main_paned.pack1(self.sidebar, False, False)
 
@@ -222,6 +240,27 @@ class NFileWindow(Gtk.ApplicationWindow):
         except ValueError:
             idx = 0
         return slot.panes[(idx + 1) % len(slot.panes)]
+
+    def _refresh_low_disk_banner(self) -> None:
+        info = root_low_disk_info()
+        if info is not None:
+            free_b, pct = info
+            from nfile.utils import fmt_size
+            self._low_disk_lbl.set_markup(
+                f'<span foreground="#fca5a5" weight="bold">Low Disk Space:</span> '
+                f'<span foreground="#f1f5f9">Only {fmt_size(free_b)} free on / ({pct:.0f}% used). Clean up to avoid login issues.</span>'
+            )
+            self._low_disk_rev.set_reveal_child(True)
+        else:
+            self._low_disk_rev.set_reveal_child(False)
+
+    def open_storage(self, initial_tab: int = 0) -> None:
+        StorageDialog(
+            self,
+            on_open_folder=lambda p: self.active_pane.navigate(p),
+            initial_tab=initial_tab,
+            on_cleaned=self._refresh_low_disk_banner,
+        )
 
     def open_new_window(self, uri: Optional[str] = None) -> None:
         app = self.get_application()

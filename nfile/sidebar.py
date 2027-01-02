@@ -47,6 +47,7 @@ class Sidebar(Gtk.ScrolledWindow):
         on_open_terminal: Callable[[str], None] | None = None,
         tag_store: TagStore | None = None,
         on_open_tag: Callable[[str, str], None] | None = None,
+        on_open_storage: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         self._on_navigate = on_navigate
@@ -58,6 +59,7 @@ class Sidebar(Gtk.ScrolledWindow):
         self._on_open_terminal = on_open_terminal
         self._tag_store = tag_store
         self._on_open_tag = on_open_tag
+        self._on_open_storage = on_open_storage
         self._rows_meta: dict[Gtk.ListBoxRow, dict] = {}
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.get_style_context().add_class("nfile-sidebar")
@@ -141,6 +143,14 @@ class Sidebar(Gtk.ScrolledWindow):
                 self._add_place(label, "folder-symbolic", uri, bookmark=True)
 
         self._add_header(tr("DEVICES"))
+        if self._on_open_storage is not None:
+            row_pc = Gtk.ListBoxRow()
+            box_pc = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
+            box_pc.pack_start(Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.MENU), False, False, 0)
+            box_pc.pack_start(Gtk.Label(label=tr("This PC / Storage"), xalign=0), True, True, 0)
+            row_pc.add(box_pc)
+            self._rows_meta[row_pc] = {"uri": "", "mount": None, "volume": None, "storage": True}
+            self._listbox.add(row_pc)
         self._add_place(tr("File System"), "drive-harddisk-symbolic", "/")
         seen_uris = {"file:///"}
         for mount in self._vol_monitor.get_mounts():
@@ -194,6 +204,9 @@ class Sidebar(Gtk.ScrolledWindow):
         meta = self._rows_meta.get(row)
         if not meta:
             return
+        if meta.get("storage") and self._on_open_storage is not None:
+            self._on_open_storage()
+            return
         if meta.get("tag") and self._on_open_tag is not None:
             tkey, tname = meta["tag"]
             self._on_open_tag(tkey, tname)
@@ -235,6 +248,9 @@ class Sidebar(Gtk.ScrolledWindow):
             mi.connect("activate", lambda *_: cb())
             menu.append(mi)
 
+        if meta.get("storage") and self._on_open_storage is not None:
+            self._on_open_storage()
+            return
         if meta.get("tag") and self._on_open_tag is not None:
             tkey, tname = meta["tag"]
             self._on_open_tag(tkey, tname)
