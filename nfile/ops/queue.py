@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import shutil
 import threading
+import time
 from typing import Callable, List, Optional, Tuple
 
 import gi
@@ -48,7 +49,55 @@ def _list_names(folder: Gio.File) -> set[str]:
     return names
 
 
-def _copy_recursive(src: Gio.File, dst: Gio.File, overwrite: bool, cancellable: Gio.Cancellable) -> None:
+def _measure_recursive(target: Gio.File, cancellable: Gio.Cancellable) -> Tuple[int, int]:
+    """Return (file_count, total_bytes) for a file or folder tree."""
+    if cancellable.is_cancelled():
+        return 0, 0
+    try:
+        info = target.query_info(
+            f"{Gio.FILE_ATTRIBUTE_STANDARD_TYPE},{Gio.FILE_ATTRIBUTE_STANDARD_SIZE}",
+            Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+            cancellable,
+        )
+    except GLib.Error:
+        return 0, 0
+    if info.get_file_type() == Gio.FileType.DIRECTORY:
+        files = 0
+        total = 0
+        try:
+            enum = target.enumerate_children(
+                f"{Gio.FILE_ATTRIBUTE_STANDARD_NAME},{Gio.FILE_ATTRIBUTE_STANDARD_TYPE},{Gio.FILE_ATTRIBUTE_STANDARD_SIZE}",
+                Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+                cancellable,
+            )
+            while not cancellable.is_cancelled():
+                ci = enum.next_file(cancellable)
+                if ci is None:
+                    break
+                name = ci.get_name()
+                if not name:
+                    continue
+                if ci.get_file_type() == Gio.FileType.DIRECTORY:
+                    cf, cb = _measure_recursive(target.get_child(name), cancellable)
+                    files += cf
+                    total += cb
+                else:
+                    files += 1
+                    total += int(ci.get_size() or 0)
+            enum.close(cancellable)
+        except GLib.Error:
+            pass
+        return files, total
+    return 1, int(info.get_size() or 0)
+
+
+def _copy_recursive(
+    src: Gio.File,
+    dst: Gio.File,
+    overwrite: bool,
+    cancellable: Gio.Cancellable,
+    on_file_progress: Optional[Callable[[str, int, int, bool], None]] = None,
+) -> None:
     if cancellable.is_cancelled():
         return
     ftype = src.query_file_type(Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, cancellable)
@@ -62,11 +111,29 @@ def _copy_recursive(src: Gio.File, dst: Gio.File, overwrite: bool, cancellable: 
                 break
             name = info.get_name()
             if name:
-                _copy_recursive(src.get_child(name), dst.get_child(name), overwrite, cancellable)
+                _copy_recursive(src.get_child(name), dst.get_child(name), overwrite, cancellable, on_file_progress)
         enum.close(cancellable)
     else:
+        fname = src.get_basename() or "file"
         flags = Gio.FileCopyFlags.OVERWRITE if overwrite else Gio.FileCopyFlags.NONE
-        src.copy(dst, flags | Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, cancellable, None, None)
+
+        def _gio_cb(cur: int, tot: int, _data=None) -> None:
+            if on_file_progress is not None:
+                on_file_progress(fname, int(cur), int(tot), False)
+
+        src.copy(
+            dst,
+            flags | Gio.FileCopyFlags.NOFOLLOW_SYMLINKS,
+            cancellable,
+            _gio_cb if on_file_progress is not None else None,
+            None,
+        )
+        if on_file_progress is not None:
+            try:
+                sz = int(dst.query_info(Gio.FILE_ATTRIBUTE_STANDARD_SIZE, Gio.FileQueryInfoFlags.NONE, None).get_size() or 0)
+            except GLib.Error:
+                sz = 0
+            on_file_progress(fname, sz, sz, True)
 
 
 def _delete_recursive(target: Gio.File, cancellable: Gio.Cancellable) -> None:
@@ -94,10 +161,12 @@ class OpsQueue:
         parent: Gtk.Window,
         on_progress: Callable[[bool, str, float], None],
         on_done: Callable[[Optional[UndoRecord], Optional[str]], None],
+        on_detail: Optional[Callable[..., None]] = None,
     ) -> None:
         self._parent = parent
         self._on_progress = on_progress
         self._on_done = on_done
+        self._on_detail = on_detail
         self._cancellable: Optional[Gio.Cancellable] = None
 
     def cancel(self) -> None:
@@ -123,7 +192,13 @@ class OpsQueue:
         cancellable = Gio.Cancellable()
         self._cancellable = cancellable
         label = "Moving" if move else ("Duplicating" if duplicate else "Copying")
+        dest_base = Gio.File.new_for_uri(dest_dir_uri).get_basename() or dest_dir_uri
+        first_src = Gio.File.new_for_uri(src_uris[0])
+        src_parent_name = first_src.get_parent().get_basename() if first_src.get_parent() else ""
+        route = f"From {src_parent_name}  →  {dest_base}" if src_parent_name else f"To {dest_base}"
         GLib.idle_add(self._on_progress, True, f"{label} {len(src_uris)} item(s)…", 0.0)
+        if self._on_detail is not None:
+            GLib.idle_add(self._on_detail, True, f"{label} {len(src_uris)} item(s)", route, "Scanning files…", 0.0, 0, 0, 0.0, 0, 0)
 
         def _worker() -> None:
             dest_dir = Gio.File.new_for_uri(dest_dir_uri)
@@ -131,7 +206,63 @@ class OpsQueue:
             conflict_action: Optional[str] = None
             pairs: List[Tuple[str, str]] = []
             errors: List[str] = []
-            total = len(src_uris)
+            total_top = len(src_uris)
+
+            # Fast pre-scan for accurate percentage, bytes & ETA (Windows-style)
+            total_files = 0
+            total_bytes = 0
+            for suri in src_uris:
+                if cancellable.is_cancelled():
+                    break
+                cf, cb = _measure_recursive(Gio.File.new_for_uri(suri), cancellable)
+                total_files += cf
+                total_bytes += cb
+
+            start_t = time.monotonic()
+            last_ui_t = 0.0
+            bytes_completed = 0
+            files_completed = 0
+
+            def _emit(fname: str, cur_file_bytes: int, finished: bool) -> None:
+                nonlocal bytes_completed, files_completed, last_ui_t
+                if finished:
+                    bytes_completed += cur_file_bytes
+                    files_completed += 1
+                    cur_done = bytes_completed
+                else:
+                    cur_done = bytes_completed + cur_file_bytes
+                now = time.monotonic()
+                if not finished and (now - last_ui_t) < 0.09:
+                    return
+                last_ui_t = now
+                elapsed = max(0.05, now - start_t)
+                speed = cur_done / elapsed
+                if total_bytes > 0:
+                    frac = min(1.0, cur_done / total_bytes)
+                elif total_files > 0:
+                    frac = min(1.0, files_completed / total_files)
+                else:
+                    frac = 0.0
+                pct = int(round(frac * 100))
+                heading = f"{label} {first_src.get_basename() or 'items'}" if total_top == 1 else f"{label} {total_top} items"
+                GLib.idle_add(self._on_progress, True, f"{heading} — {pct}%  ({fname})", frac)
+                if self._on_detail is not None:
+                    GLib.idle_add(
+                        self._on_detail,
+                        True,
+                        heading,
+                        route,
+                        f"{label}: {fname}",
+                        frac,
+                        cur_done,
+                        total_bytes,
+                        speed,
+                        files_completed,
+                        total_files,
+                    )
+
+            def _prog_cb(fname: str, cur: int, _tot: int, finished: bool) -> None:
+                _emit(fname, cur, finished)
 
             for idx, suri in enumerate(src_uris, start=1):
                 if cancellable.is_cancelled():
@@ -167,13 +298,16 @@ class OpsQueue:
                             overwrite = True
 
                 dst = dest_dir.get_child(target_name)
-                GLib.idle_add(self._on_progress, True, f"{label} {target_name} ({idx}/{total})…", (idx - 1) / total)
                 try:
                     if move:
                         flags = Gio.FileCopyFlags.OVERWRITE if overwrite else Gio.FileCopyFlags.NONE
-                        src.move(dst, flags | Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, cancellable, None, None)
+
+                        def _mv_cb(cur: int, _tot: int, _data=None, fn=target_name) -> None:
+                            _emit(fn, int(cur), False)
+
+                        src.move(dst, flags | Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, cancellable, _mv_cb, None)
                     else:
-                        _copy_recursive(src, dst, overwrite, cancellable)
+                        _copy_recursive(src, dst, overwrite, cancellable, _prog_cb)
                     existing.add(target_name)
                     pairs.append((src.get_uri(), dst.get_uri()))
                 except GLib.Error as err:
@@ -181,7 +315,7 @@ class OpsQueue:
                         errors.append(f"{name}: {err.message}")
                     if err.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_SUPPORTED) and move:
                         try:
-                            _copy_recursive(src, dst, overwrite, cancellable)
+                            _copy_recursive(src, dst, overwrite, cancellable, _prog_cb)
                             _delete_recursive(src, cancellable)
                             existing.add(target_name)
                             pairs.append((src.get_uri(), dst.get_uri()))
@@ -195,6 +329,8 @@ class OpsQueue:
                 rec = UndoRecord(kind=kind, label=f"{'Move' if move else 'Copy'} {len(pairs)} item(s)", pairs=pairs)
             err_msg = "\n".join(errors) if errors else None
             GLib.idle_add(self._on_progress, False, "", 1.0)
+            if self._on_detail is not None:
+                GLib.idle_add(self._on_detail, False, "", "", "", 1.0, total_bytes, total_bytes, 0.0, total_files, total_files)
             GLib.idle_add(self._on_done, rec, err_msg)
 
         threading.Thread(target=_worker, daemon=True).start()

@@ -17,6 +17,7 @@ from nfile.model import FileEntry
 from nfile.network import ConnectServerDialog
 from nfile.nos_integration import open_terminal_in
 from nfile.ops.archive import extract_here_async, prompt_compress_dialog
+from nfile.ops.progress_dialog import CopyProgressDialog
 from nfile.ops.queue import OpsQueue
 from nfile.ops.undo import UndoRecord, UndoStack
 from nfile.pane import FilePane
@@ -63,7 +64,8 @@ class NFileWindow(Gtk.ApplicationWindow):
         self.clipboard = FileClipboard()
         self.undo = UndoStack(max_items=40)
         self.tags = TagStore()
-        self.ops = OpsQueue(self, self._on_op_progress, self._on_op_done)
+        self._copy_dlg: Optional[CopyProgressDialog] = None
+        self.ops = OpsQueue(self, self._on_op_progress, self._on_op_done, on_detail=self._on_op_detail)
         self._tabs: List[_TabSlot] = []
         saved_layout = str(settings.get("pane_layout", ""))
         if saved_layout in ("single", "dual_h", "dual_v", "quad"):
@@ -896,6 +898,31 @@ class NFileWindow(Gtk.ApplicationWindow):
         dlg.destroy()
 
     # --- File Operations ---
+
+    def _on_op_detail(
+        self,
+        active: bool,
+        action: str,
+        route: str,
+        current_file: str,
+        fraction: float,
+        bytes_done: int,
+        bytes_total: int,
+        speed_bps: float,
+        items_done: int,
+        items_total: int,
+    ) -> None:
+        if not active:
+            if self._copy_dlg is not None:
+                self._copy_dlg.hide()
+            return
+        if self._copy_dlg is None:
+            self._copy_dlg = CopyProgressDialog(self, self.ops.cancel)
+        if items_done == 0 and bytes_done == 0 and fraction == 0.0:
+            self._copy_dlg.reset_for_new_op()
+        self._copy_dlg.update_state(
+            action, route, current_file, fraction, bytes_done, bytes_total, speed_bps, items_done, items_total
+        )
 
     def _on_op_progress(self, active: bool, text: str, fraction: float) -> None:
         self._prog_revealer.set_reveal_child(active)
