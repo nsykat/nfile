@@ -245,7 +245,7 @@ class NFileWindow(Gtk.ApplicationWindow):
         info = root_low_disk_info()
         if info is not None:
             free_b, pct = info
-            from nfile.utils import fmt_size
+            from nfile.utils import format_size as fmt_size
             self._low_disk_lbl.set_markup(
                 f'<span foreground="#fca5a5" weight="bold">Low Disk Space:</span> '
                 f'<span foreground="#f1f5f9">Only {fmt_size(free_b)} free on / ({pct:.0f}% used). Clean up to avoid login issues.</span>'

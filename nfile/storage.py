@@ -14,7 +14,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk
 
-from nfile.utils import fmt_size
+from nfile.utils import format_size as fmt_size
 
 _SKIP_TOP = {"/proc", "/sys", "/dev", "/run", "/tmp/.mount_"}
 
