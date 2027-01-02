@@ -90,7 +90,10 @@ def main(argv: List[str] | None = None) -> int:
         from nfile.desktop.desktop_window import DesktopWindow
 
         def _open_folder(uri: str) -> None:
-            subprocess.Popen(["nfile", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if not uri or uri == "mypc:///":
+                subprocess.Popen(["nfile"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                subprocess.Popen(["nfile", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         win = DesktopWindow(on_open_folder=_open_folder)
         win.connect("destroy", Gtk.main_quit)

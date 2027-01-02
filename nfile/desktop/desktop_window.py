@@ -225,8 +225,14 @@ class DesktopWindow(Gtk.Window):
         used: set[Tuple[int, int]] = set()
         raw_items: List[_DeskItem] = []
 
-        # 0. Configurable special desktop icons (Home, Documents, Trash)
+        # 0. Configurable special desktop icons (My PC, Home, Documents, Trash)
         home_dir = os.path.expanduser("~")
+        if self._positions.show_my_pc:
+            pb = self._resolve_icon(None, "computer", self._positions.icon_size)
+            raw_items.append(_DeskItem(
+                key="special:my_pc", label="My PC", uri="mypc:///",
+                path=None, is_dir=True, is_mount=True, pixbuf=pb, entry=None,
+            ))
         if self._positions.show_home and os.path.isdir(home_dir):
             pb = self._resolve_icon(None, "user-home", self._positions.icon_size)
             raw_items.append(_DeskItem(
@@ -253,21 +259,22 @@ class DesktopWindow(Gtk.Window):
                 path=None, is_dir=True, is_mount=True, pixbuf=pb, entry=None,
             ))
 
-        # 1. Mounted drives (e.g. USB, VirtualBox shared folders)
-        for mount in self._vol_mon.get_mounts():
-            root = mount.get_root()
-            uri = root.get_uri()
-            if uri == "file:///":
-                continue
-            name = mount.get_name()
-            pb = self._resolve_icon(mount.get_icon(), "drive-removable-media", self._positions.icon_size)
-            entry = FileEntry(
-                name=name, display_name=name, uri=uri, path=root.get_path(),
-                is_dir=True, is_hidden=False, is_symlink=False, size=0, mtime=0,
-                mode=None, content_type="inode/directory", type_desc="Mounted Drive",
-                gicon=mount.get_icon(),
-            )
-            raw_items.append(_DeskItem(key=f"mount:{name}", label=name, uri=uri, path=root.get_path(), is_dir=True, is_mount=True, pixbuf=pb, entry=entry))
+        # 1. Mounted drives (optional — hidden by default since they live inside My PC)
+        if self._positions.show_volumes:
+            for mount in self._vol_mon.get_mounts():
+                root = mount.get_root()
+                uri = root.get_uri()
+                if uri == "file:///":
+                    continue
+                name = mount.get_name()
+                pb = self._resolve_icon(mount.get_icon(), "drive-removable-media", self._positions.icon_size)
+                entry = FileEntry(
+                    name=name, display_name=name, uri=uri, path=root.get_path(),
+                    is_dir=True, is_hidden=False, is_symlink=False, size=0, mtime=0,
+                    mode=None, content_type="inode/directory", type_desc="Mounted Drive",
+                    gicon=mount.get_icon(),
+                )
+                raw_items.append(_DeskItem(key=f"mount:{name}", label=name, uri=uri, path=root.get_path(), is_dir=True, is_mount=True, pixbuf=pb, entry=entry))
 
         # 2. ~/Desktop files and folders
         try:
@@ -744,9 +751,11 @@ class DesktopWindow(Gtk.Window):
         view_sub.append(show_mi)
         view_sub.append(Gtk.SeparatorMenuItem())
         for tlabel, tattr in (
+            ("Show My PC icon", "show_my_pc"),
             ("Show Trash icon", "show_trash"),
             ("Show Documents icon", "show_documents"),
             ("Show Home icon", "show_home"),
+            ("Show mounted drives on desktop", "show_volumes"),
         ):
             tmi = Gtk.CheckMenuItem(label=tlabel)
             tmi.set_active(getattr(self._positions, tattr))
