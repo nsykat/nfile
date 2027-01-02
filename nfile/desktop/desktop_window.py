@@ -26,6 +26,7 @@ from nfile.desktop.layout import (
 from nfile.desktop.wallpaper import load_cover_pixbuf, resolve_wallpaper_path, save_wallpaper_path
 from nfile.model import FileEntry
 from nfile.nos_integration import open_terminal_in
+from nfile.ops.progress_dialog import CopyProgressDialog
 from nfile.ops.queue import OpsQueue
 from nfile.properties import PropertiesDialog
 from nfile.utils import unique_dest_name
@@ -57,10 +58,12 @@ class DesktopWindow(Gtk.Window):
         os.makedirs(self._desktop_dir, exist_ok=True)
         self._positions = DesktopPositions()
         self._clipboard = FileClipboard()
+        self._copy_dlg: Optional[CopyProgressDialog] = None
         self._ops = OpsQueue(
             self,
             lambda *_args: None,
             lambda _rec, _err: self._reload_items(),
+            on_detail=self._on_op_detail,
         )
 
         self.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
@@ -650,6 +653,31 @@ class DesktopWindow(Gtk.Window):
         if uris:
             self._clipboard.set_files("cut" if cut else "copy", uris)
 
+    def _on_op_detail(
+        self,
+        active: bool,
+        action: str,
+        route: str,
+        current_file: str,
+        fraction: float,
+        bytes_done: int,
+        bytes_total: int,
+        speed_bps: float,
+        items_done: int,
+        items_total: int,
+    ) -> None:
+        if not active:
+            if self._copy_dlg is not None:
+                self._copy_dlg.hide()
+            return
+        if self._copy_dlg is None:
+            self._copy_dlg = CopyProgressDialog(self, self._ops.cancel)
+        if items_done == 0 and bytes_done == 0 and fraction == 0.0:
+            self._copy_dlg.reset_for_new_op()
+        self._copy_dlg.update_state(
+            action, route, current_file, fraction, bytes_done, bytes_total, speed_bps, items_done, items_total
+        )
+
     def _paste_here(self) -> None:
         act, uris = self._clipboard.get_files()
         if not uris:
@@ -772,8 +800,7 @@ class DesktopWindow(Gtk.Window):
         menu.append(self._make_icon_mi("Sort by", "view-sort-ascending-symbolic", submenu=sort_sub))
 
         menu.append(self._make_icon_mi("Refresh", "view-refresh-symbolic", lambda: (self._reload_wallpaper(), self._bg_area.queue_draw(), self._reload_items())))
-        if self._clipboard.has_files():
-            menu.append(self._make_icon_mi("Paste", "edit-paste-symbolic", self._paste_here))
+        menu.append(self._make_icon_mi("Paste", "edit-paste-symbolic", self._paste_here, sensitive=self._clipboard.has_files()))
 
         menu.append(Gtk.SeparatorMenuItem())
 

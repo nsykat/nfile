@@ -5,6 +5,8 @@ cut in another file manager paste cleanly into nfile and vice versa.
 """
 from __future__ import annotations
 
+import json
+import os
 from typing import List, Tuple
 
 import gi
@@ -14,6 +16,39 @@ from gi.repository import Gdk, Gtk
 
 _GNOME_TARGET = Gdk.Atom.intern("x-special/gnome-copied-files", False)
 _URI_TARGET = Gdk.Atom.intern("text/uri-list", False)
+
+
+def _shared_clip_path() -> str:
+    xdg = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return os.path.join(xdg, "nfile", "clipboard.json")
+
+
+def _write_shared_clip(action: str, uris: List[str]) -> None:
+    try:
+        path = _shared_clip_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"action": action, "uris": uris}, fh)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _read_shared_clip() -> Tuple[str, List[str]]:
+    try:
+        path = _shared_clip_path()
+        if not os.path.isfile(path):
+            return "copy", []
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            act = "cut" if data.get("action") == "cut" else "copy"
+            uris = [str(u) for u in data.get("uris", []) if isinstance(u, str) and "://" in u]
+            return act, uris
+    except Exception:
+        pass
+    return "copy", []
 
 
 def format_gnome_payload(action: str, uris: List[str]) -> bytes:
@@ -59,6 +94,7 @@ class FileClipboard:
         act = "cut" if action == "cut" else "copy"
         self._fallback_action = act
         self._fallback_uris = list(uris)
+        _write_shared_clip(act, uris)
 
         gnome_bytes = format_gnome_payload(act, uris)
         uri_bytes = ("\r\n".join(uris) + "\r\n").encode("utf-8")
@@ -93,6 +129,9 @@ class FileClipboard:
                 return "copy", uris
         if self._fallback_uris:
             return self._fallback_action, list(self._fallback_uris)
+        s_act, s_uris = _read_shared_clip()
+        if s_uris:
+            return s_act, s_uris
         return "copy", []
 
     def has_files(self) -> bool:
@@ -103,3 +142,6 @@ class FileClipboard:
         if self._fallback_action == "cut":
             self._fallback_action = "copy"
             self._fallback_uris = []
+        s_act, _ = _read_shared_clip()
+        if s_act == "cut":
+            _write_shared_clip("copy", [])
