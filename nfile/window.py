@@ -29,7 +29,7 @@ from nfile.search import DeepSearchDialog
 from nfile.settings import Settings
 from nfile.i18n import tr
 from nfile.sidebar import Sidebar
-from nfile.storage import StorageDialog, root_low_disk_info
+from nfile.storage import StorageDialog, ThisPCView, root_low_disk_info
 from nfile.statusbar import StatusBar
 from nfile.tags import TAG_HEX, TagStore
 from nfile.thumbnails import ThumbnailService
@@ -154,20 +154,24 @@ class NFileWindow(Gtk.ApplicationWindow):
         self._main_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self._main_paned.set_position(int(settings.get("sidebar_width", 220)))
         self.sidebar = Sidebar(
-            lambda uri: self.active_pane.navigate(uri),
+            lambda uri: (self._content_stack.set_visible_child_name("files"), self.active_pane.navigate(uri)),
             on_connect_server=self.open_connect_server,
-            on_open_new_tab=self.add_tab,
+            on_open_new_tab=lambda u: (self._content_stack.set_visible_child_name("files"), self.add_tab(u)),
             on_open_new_window=self.open_new_window,
             on_open_other_pane=self._open_uri_in_other_pane,
             on_empty_trash=self.empty_trash,
             on_open_terminal=open_terminal_in,
             tag_store=self.tags,
             on_open_tag=self._open_tag_dialog,
-            on_open_storage=lambda: self.open_storage(initial_tab=0),
+            on_open_storage=self.show_this_pc,
         )
         self._main_paned.pack1(self.sidebar, False, False)
 
         self._right_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self._content_stack = Gtk.Stack()
+        self._content_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self._content_stack.set_transition_duration(120)
+
         self.notebook = Gtk.Notebook()
         self.notebook.get_style_context().add_class("nfile-tabs")
         self.notebook.set_scrollable(True)
@@ -182,7 +186,13 @@ class NFileWindow(Gtk.ApplicationWindow):
         btn_tab_add.show_all()
         self.notebook.set_action_widget(btn_tab_add, Gtk.PackType.END)
 
-        self._right_paned.pack1(self.notebook, True, False)
+        self._this_pc = ThisPCView(
+            on_open_folder=self._open_from_this_pc,
+            on_open_storage_tab=lambda tab_idx, mp: self.open_storage(initial_tab=tab_idx, scan_path=mp),
+        )
+        self._content_stack.add_named(self.notebook, "files")
+        self._content_stack.add_named(self._this_pc, "this_pc")
+        self._right_paned.pack1(self._content_stack, True, False)
 
         self.preview_pane = PreviewPane()
         self.preview_pane.set_no_show_all(True)
@@ -217,6 +227,8 @@ class NFileWindow(Gtk.ApplicationWindow):
 
         initial_target = start_uri or os.path.expanduser("~")
         self.add_tab(initial_target)
+        if not start_uri:
+            self.show_this_pc()
         if bool(settings.get("show_preview", False)):
             self.preview_pane.show_all()
 
@@ -254,12 +266,22 @@ class NFileWindow(Gtk.ApplicationWindow):
         else:
             self._low_disk_rev.set_reveal_child(False)
 
-    def open_storage(self, initial_tab: int = 0) -> None:
+    def _open_from_this_pc(self, path: str) -> None:
+        self._content_stack.set_visible_child_name("files")
+        self.active_pane.navigate(path)
+
+    def show_this_pc(self) -> None:
+        self._this_pc.refresh()
+        self._content_stack.set_visible_child_name("this_pc")
+        self.set_title("This PC — nfile")
+
+    def open_storage(self, initial_tab: int = 0, scan_path: Optional[str] = None) -> None:
         StorageDialog(
             self,
-            on_open_folder=lambda p: self.active_pane.navigate(p),
+            on_open_folder=self._open_from_this_pc,
             initial_tab=initial_tab,
-            on_cleaned=self._refresh_low_disk_banner,
+            initial_scan_path=scan_path,
+            on_cleaned=lambda: (self._refresh_low_disk_banner(), self._this_pc.refresh()),
         )
 
     def open_new_window(self, uri: Optional[str] = None) -> None:

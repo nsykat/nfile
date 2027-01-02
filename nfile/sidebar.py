@@ -147,7 +147,7 @@ class Sidebar(Gtk.ScrolledWindow):
             row_pc = Gtk.ListBoxRow()
             box_pc = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
             box_pc.pack_start(Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.MENU), False, False, 0)
-            box_pc.pack_start(Gtk.Label(label=tr("This PC / Storage"), xalign=0), True, True, 0)
+            box_pc.pack_start(Gtk.Label(label=tr("This PC"), xalign=0), True, True, 0)
             row_pc.add(box_pc)
             self._rows_meta[row_pc] = {"uri": "", "mount": None, "volume": None, "storage": True}
             self._listbox.add(row_pc)

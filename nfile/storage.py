@@ -183,6 +183,197 @@ def _bar_color(pct: float) -> str:
     return "#38bdf8"
 
 
+def _make_usage_bar_widget(pct: float) -> Gtk.DrawingArea:
+    da = Gtk.DrawingArea()
+    da.set_size_request(-1, 8)
+    color_hex = _bar_color(pct)
+    rgba = Gdk.RGBA()
+    rgba.parse(color_hex)
+
+    def _draw(w, cr):
+        alloc = w.get_allocation()
+        cr.set_source_rgba(0.12, 0.16, 0.26, 0.95)
+        cr.rectangle(0, 0, alloc.width, alloc.height)
+        cr.fill()
+        fill_w = max(0.0, min(alloc.width, alloc.width * (pct / 100.0)))
+        if fill_w > 0:
+            cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, 0.95)
+            cr.rectangle(0, 0, fill_w, alloc.height)
+            cr.fill()
+        return False
+
+    da.connect("draw", _draw)
+    return da
+
+
+class ThisPCView(Gtk.ScrolledWindow):
+    """Inline Windows-Explorer-style 'This PC' view embedded directly inside nfile."""
+
+    def __init__(
+        self,
+        on_open_folder: Callable[[str], None],
+        on_open_storage_tab: Callable[[int, str], None],
+    ) -> None:
+        super().__init__()
+        self._on_open_folder = on_open_folder
+        self._on_open_storage_tab = on_open_storage_tab
+        self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+
+        css = Gtk.CssProvider()
+        css.load_from_data(
+            b"""
+            .nfile-thispc-root {
+                background-color: #0d1426;
+                padding: 18px 22px;
+            }
+            .nfile-thispc-hdr {
+                color: #94a3b8;
+                font-size: 8.5pt;
+                font-weight: 700;
+                letter-spacing: 0.8px;
+                margin-top: 6px;
+                margin-bottom: 4px;
+            }
+            .nfile-pc-card {
+                background-image: none;
+                background-color: rgba(20, 29, 49, 0.82);
+                border: 1px solid rgba(148, 163, 184, 0.18);
+                border-radius: 12px;
+                padding: 12px 14px;
+                box-shadow: none;
+            }
+            .nfile-pc-card:hover {
+                background-color: rgba(30, 44, 72, 0.92);
+                border-color: rgba(56, 189, 248, 0.45);
+            }
+            .nfile-pc-title { color: #f8fafc; font-weight: 600; font-size: 10pt; }
+            .nfile-pc-sub { color: #94a3b8; font-size: 8.4pt; }
+            .nfile-pc-mini {
+                background-image: none;
+                background-color: rgba(30, 41, 59, 0.85);
+                border: 1px solid rgba(148, 163, 184, 0.22);
+                border-radius: 7px;
+                color: #cbd5e1;
+                padding: 2px 9px;
+                font-size: 8.2pt;
+                font-weight: 600;
+                box-shadow: none;
+            }
+            .nfile-pc-mini:hover {
+                background-color: rgba(56, 189, 248, 0.22);
+                border-color: rgba(56, 189, 248, 0.50);
+                color: #ffffff;
+            }
+            """
+        )
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        self._root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self._root.get_style_context().add_class("nfile-thispc-root")
+        self.add(self._root)
+        self.refresh()
+
+    def refresh(self) -> None:
+        for ch in self._root.get_children():
+            self._root.remove(ch)
+
+        # Section 1: Quick Folders (compact 3-column grid)
+        home = os.path.expanduser("~")
+        folders = [
+            ("Desktop", "user-desktop-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP) or os.path.join(home, "Desktop")),
+            ("Documents", "folder-documents-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.join(home, "Documents")),
+            ("Downloads", "folder-download-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.join(home, "Downloads")),
+            ("Pictures", "folder-pictures-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or os.path.join(home, "Pictures")),
+            ("Videos", "folder-videos-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) or os.path.join(home, "Videos")),
+            ("Music", "folder-music-symbolic", GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) or os.path.join(home, "Music")),
+        ]
+        f_hdr = Gtk.Label(label="FOLDERS", xalign=0)
+        f_hdr.get_style_context().add_class("nfile-thispc-hdr")
+        self._root.pack_start(f_hdr, False, False, 0)
+
+        f_grid = Gtk.FlowBox()
+        f_grid.set_selection_mode(Gtk.SelectionMode.NONE)
+        f_grid.set_max_children_per_line(3)
+        f_grid.set_min_children_per_line(2)
+        f_grid.set_column_spacing(12)
+        f_grid.set_row_spacing(10)
+        f_grid.set_homogeneous(True)
+        for label, icon, path in folders:
+            if not os.path.isdir(path):
+                continue
+            btn = Gtk.Button()
+            btn.get_style_context().add_class("nfile-pc-card")
+            hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
+            hb.pack_start(img, False, False, 0)
+            lbl = Gtk.Label(label=label, xalign=0)
+            lbl.get_style_context().add_class("nfile-pc-title")
+            hb.pack_start(lbl, True, True, 0)
+            btn.add(hb)
+            btn.connect("clicked", lambda _b, p=path: self._on_open_folder(p))
+            f_grid.add(btn)
+        self._root.pack_start(f_grid, False, False, 0)
+
+        # Section 2: Devices and Drives (Windows "This PC" style 3-column grid with usage bars)
+        d_hdr = Gtk.Label(label="DEVICES AND DRIVES", xalign=0)
+        d_hdr.get_style_context().add_class("nfile-thispc-hdr")
+        self._root.pack_start(d_hdr, False, False, 0)
+
+        d_grid = Gtk.FlowBox()
+        d_grid.set_selection_mode(Gtk.SelectionMode.NONE)
+        d_grid.set_max_children_per_line(3)
+        d_grid.set_min_children_per_line(1)
+        d_grid.set_column_spacing(12)
+        d_grid.set_row_spacing(12)
+        d_grid.set_homogeneous(True)
+
+        for d in get_drives():
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            card.get_style_context().add_class("nfile-pc-card")
+
+            top_btn = Gtk.Button()
+            top_btn.set_relief(Gtk.ReliefStyle.NONE)
+            top_btn.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_folder(mp))
+            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            img = Gtk.Image.new_from_icon_name(d.icon_name, Gtk.IconSize.DND)
+            img.set_pixel_size(34)
+            hdr.pack_start(img, False, False, 0)
+            tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t_lbl = Gtk.Label(label=d.name, xalign=0)
+            t_lbl.get_style_context().add_class("nfile-pc-title")
+            s_lbl = Gtk.Label(label=f"{fmt_size(d.free)} free of {fmt_size(d.total)} ({d.pct:.0f}%)", xalign=0)
+            s_lbl.get_style_context().add_class("nfile-pc-sub")
+            tbox.pack_start(t_lbl, False, False, 0)
+            tbox.pack_start(s_lbl, False, False, 0)
+            hdr.pack_start(tbox, True, True, 0)
+            top_btn.add(hdr)
+            card.pack_start(top_btn, False, False, 0)
+
+            card.pack_start(_make_usage_bar_widget(d.pct), False, False, 0)
+
+            act = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            b_op = Gtk.Button(label="Open")
+            b_op.get_style_context().add_class("nfile-pc-mini")
+            b_op.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_folder(mp))
+            b_an = Gtk.Button(label="Analyze")
+            b_an.get_style_context().add_class("nfile-pc-mini")
+            b_an.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_storage_tab(1, mp))
+            act.pack_start(b_op, False, False, 0)
+            act.pack_start(b_an, False, False, 0)
+            if d.mount_point == "/":
+                b_cl = Gtk.Button(label="Clean Up")
+                b_cl.get_style_context().add_class("nfile-pc-mini")
+                b_cl.connect("clicked", lambda _b, mp=d.mount_point: self._on_open_storage_tab(2, mp))
+                act.pack_start(b_cl, False, False, 0)
+            card.pack_start(act, False, False, 0)
+            d_grid.add(card)
+
+        self._root.pack_start(d_grid, False, False, 0)
+        self._root.show_all()
+
+
 class StorageDialog(Gtk.Dialog):
     """Dark frosted-glass This PC / Drives, Disk Analyzer & Safe Cleaner."""
 
