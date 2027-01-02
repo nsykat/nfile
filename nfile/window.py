@@ -273,7 +273,7 @@ class NFileWindow(Gtk.ApplicationWindow):
     def show_this_pc(self) -> None:
         self._this_pc.refresh()
         self._content_stack.set_visible_child_name("this_pc")
-        self.set_title("This PC — nfile")
+        self.set_title("My PC — nfile")
 
     def open_storage(self, initial_tab: int = 0, scan_path: Optional[str] = None) -> None:
         StorageDialog(

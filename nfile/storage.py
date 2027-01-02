@@ -544,7 +544,7 @@ class StorageDialog(Gtk.Dialog):
         on_cleaned: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(
-            title="This PC — Storage, Analyzer & Cleanup",
+            title="My PC — Storage, Analyzer & Cleanup",
             transient_for=parent,
             flags=Gtk.DialogFlags.DESTROY_WITH_PARENT,
         )
